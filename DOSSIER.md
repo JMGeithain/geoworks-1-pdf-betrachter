@@ -1,6 +1,6 @@
 # Dossier: PDF-Betrachter für GeoWorks Ensemble 1.2
 
-Stand: 23. November 2026, Version 0.13
+Stand: 30. November 2026, Version 0.15
 
 ## 1. Worum es geht
 
@@ -38,7 +38,12 @@ Der Betrachter besteht aus zwei Dateien:
   Breitentabellen für richtige Laufweiten.
 - Umlaute und ß über WinAnsi und eigene Differences-Tabellen.
 - Eingebettete Type3-Schriften, wie sie der GeoWorks-PDF-Druckertreiber
-  erzeugt, werden als Umrisse gezeichnet, auch gedreht.
+  erzeugt, werden als Umrisse gezeichnet, auch gedreht. Kleine Schrift
+  (ab 7 Punkt) ebenfalls, solange die Anzeigeliste weniger als halb voll ist.
+- Schriftobjekte, die nicht in den Objektspeicher (8 KB) passen – der
+  Druckertreiber schreibt rund 220 Glyphen je Schrift –, werden „schlank“
+  geladen: `/CharProcs`, `/Encoding` und `/Widths` liest der Kern dann
+  Wort für Wort direkt aus der Datei (`load_type3_lean`).
 
 ### Text kopieren
 - Menü **Bearbeiten / Text der Seite**: ein Dialog mit dem GeoWorks-Textobjekt
@@ -184,7 +189,13 @@ Anzeigeliste.
   Hilfe, GenView) wird von `icon/postbuild.pl` in die fertige GEO-Datei
   eingesetzt.
 - Das Programmsymbol ist ein eigener Entwurf aus `icon/make_icon.py`.
-- Die Hilfe (`app/help.inc`) steht als Text in `tools/help_de.txt`; `tools/gen_help.py` macht daraus `app/helptext.inc`. `test/help_preview.py` zeichnet die Hilfeseite im 8086-Emulator (Unicorn) als Bild.
+- Die Hilfe ist ein echtes GeoWorks-Hilfefenster wie in GeoZeit (und „Nacht der
+  Amateure“): eine GenInteraction im Menü Hilfe mit GenTextDisplay, Bildlaufleiste
+  und den Knöpfen Seite hoch, Seite runter und Schließen. Motif und CUA zeichnen
+  es selbst, das Mausrad funktioniert. Der Text steht in `tools/help_de.txt`;
+  `tools/gen_helptext.py` macht daraus Text, Zeichen- und Absatzläufe
+  (`out/help_*.bin`), die `icon/postbuild.pl` als Chunks 0x54–0x72 einsetzt.
+  Das Fenster bricht die Zeilen selbst um.
 - `test/tx_test.py` / `tx_test2.py` prüfen das Sammeln des Seitentexts aus echten Anzeigelisten (`host/pdfhost` erzeugt sie), `test/replay_test.py` das Zeichnen mit entsperrtem Bildspeicher.
 - Die Echtfarbenerkennung liest `GEOS.INI`, Abschnitt `[screen 0]`, Zeile
   `device`. Zeilen mit `;` werden übersprungen. Die Statuszeile zeigt
@@ -306,13 +317,15 @@ python3 tools/dl2png.py out/x-0.dl out/x.png
 | 0.12d | Schneller bei Bildseiten, nur ein Bildspeicher („Speicher voll“ behoben) |
 | 0.13 | Hilfe im Stil der GeoWorks-Hilfefenster (Titel, Textseite, Bildlaufleiste, Knöpfe) |
 | 0.14 | Text kopieren (Bearbeiten / Text der Seite), weniger gesperrter Speicher, Dateiname in der Statuszeile, Doppelklick in der Dateiauswahl, Mausrad |
+| 0.15 | Große Type3-Schriften des PDF-Druckertreibers (z. B. FetteFraktur) werden gefunden und gezeichnet, Umlaute und Zeichen ab 80h richtig, Währungszeichen DBh; Hilfe als echtes Hilfefenster wie in GeoZeit |
 
 Die vollständige Liste steht in `dist/LIESMICH.TXT`.
 
 ## 8. Grenzen und offene Punkte
 
-- **Bibliotheksgröße:** Der Code der Bibliothek ist fast am 64-KB-Limit
-  eines Segments, es sind etwa 2 KB frei. Für weitere Funktionen muss sie in
+- **Bibliotheksgröße:** Der Code der Bibliothek ist am 64-KB-Limit
+  eines Segments: Seit 0.15 belegt er 65 343 Byte, es sind keine 200 Byte
+  mehr frei. Für weitere Funktionen muss sie in
   zwei Code-Ressourcen aufgeteilt werden.
 - **Nicht unterstützt:**
   - progressive JPEG und CMYK-JPEG (erscheinen als grauer Platzhalter)

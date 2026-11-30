@@ -1,22 +1,22 @@
 #define TABSEG __based(__segname("PDFTABS"))
 #include "pdfint.h"
 static const char TABSEG KS[] =
-  "true\000false\000ID\000obj\000stream\000Length\000Filter\000FlateDecode\000Fl\000ASCII8"
-  "5Decode\000A85\000ASCIIHexDecode\000AHx\000DCTDecode\000DCT\000N\000First\000Encrypt"
-  "\000Root\000W\000Size\000Prev\000DecodeParms\000Predictor\000Columns\000Index\000Type\000C"
-  "atalog\000xref\000trailer\000XRefStm\000startxref\000Pages\000Count\000Resources\000"
-  "MediaBox\000Rotate\000Kids\000CropBox\000Lesefehler\000Keine PDF-Datei\000PDF "
-  "1.5+ (XRef-Stream) noch nicht unterstuetzt\000Querverweistabell"
-  "e beschaedigt\000Verschluesselte PDF\000Syntaxfehler\000Zu wenig Spei"
-  "cher\000Seite nicht gefunden\000Unbekannter Stream-Filter\000Komprimi"
-  "erte Daten defekt\000Fehler\000beginbfchar\000beginbfrange\000Flags\000bold"
-  "\000black\000heavy\000semibold\000demi\000italic\000oblique\000courier\000mono\000conso"
-  "l\000typewriter\000cmtt\000sans\000arial\000helvetica\000verdana\000calibri\000tahom"
-  "a\000frutiger\000univers\000futura\000gothic\000segoe\000trebuchet\000times\000roman"
-  "\000serif\000georgia\000garamond\000cambria\000book\000palatino\000minion\000century"
-  "\000cmr\000baskerville\000caslon\000bodoni\000nimbusrom\000Differences\000CharPro"
-  "cs\000FontMatrix\000\000Subtype\000BaseFont\000FontDescriptor\000Type0\000Descend"
-  "antFonts\000DW\000ToUnicode\000Encoding\000FirstChar\000Widths\000symbol\000dingb"
+  "CharProcs\000Widths\000Encoding\000true\000false\000ID\000obj\000stream\000Length\000Fi"
+  "lter\000FlateDecode\000Fl\000ASCII85Decode\000A85\000ASCIIHexDecode\000AHx\000DCT"
+  "Decode\000DCT\000N\000First\000Encrypt\000Root\000W\000Size\000Prev\000DecodeParms\000Pred"
+  "ictor\000Columns\000Index\000Type\000Catalog\000xref\000trailer\000XRefStm\000startx"
+  "ref\000Pages\000Count\000Resources\000MediaBox\000Rotate\000Kids\000CropBox\000Lesef"
+  "ehler\000Keine PDF-Datei\000PDF 1.5+ (XRef-Stream) noch nicht unte"
+  "rstuetzt\000Querverweistabelle beschaedigt\000Verschluesselte PDF\000"
+  "Syntaxfehler\000Zu wenig Speicher\000Seite nicht gefunden\000Unbekann"
+  "ter Stream-Filter\000Komprimierte Daten defekt\000Fehler\000beginbfch"
+  "ar\000beginbfrange\000Flags\000bold\000black\000heavy\000semibold\000demi\000italic\000"
+  "oblique\000courier\000mono\000consol\000typewriter\000cmtt\000sans\000arial\000helve"
+  "tica\000verdana\000calibri\000tahoma\000frutiger\000univers\000futura\000gothic\000s"
+  "egoe\000trebuchet\000times\000roman\000serif\000georgia\000garamond\000cambria\000bo"
+  "ok\000palatino\000minion\000century\000cmr\000baskerville\000caslon\000bodoni\000nim"
+  "busrom\000Differences\000FontMatrix\000FirstChar\000\000Subtype\000BaseFont\000Fo"
+  "ntDescriptor\000Type0\000DescendantFonts\000DW\000ToUnicode\000symbol\000dingb"
   "at\000wingding\000TrueType\000BaseEncoding\000WinAnsiEncoding\000MacRomanEn"
   "coding\000StandardEncoding\000MissingWidth\000Type3\000XObject\000Image\000For"
   "m\000Font\000Indexed\000I\000ICCBased\000CalRGB\000Lab\000CalGray\000Separation\000Devi"
@@ -566,7 +566,7 @@ static pu16 node_str(PdfDoc PFAR *d, pu8 type, Tok PFAR *t)
 
 /* After an integer: does "<ws> gen <ws> R" follow? Consumes it if so.
  * Works on the buffer only, so it is fine for compressed streams too. */
-static pi16 is_ref_ahead(Src PFAR *s)
+pi16 is_ref_ahead(Src PFAR *s)
 {
     pu16 p, st;
     pu8 c;
@@ -584,6 +584,20 @@ static pi16 is_ref_ahead(Src PFAR *s)
     s->tpos += p - s->pos;
     s->pos = p;
     return 1;
+}
+
+/* Skip one object whose first token is in t (arrays/dicts balanced). */
+void skip_value(Src PFAR *s, Tok PFAR *t)
+{
+    pi16 depth = 0;
+    for (;;) {
+        if (t->type == T_ABEG || t->type == T_DBEG) depth++;
+        else if (t->type == T_AEND || t->type == T_DEND) depth--;
+        else if (t->type == T_EOF || t->type == T_ERR) return;
+        else if (t->type == T_NUM && t->isint && t->ival >= 0) is_ref_ahead(s);
+        if (depth <= 0) return;
+        lex(s, t);
+    }
 }
 
 /* Parse one object; first token already in d->tok. Handles "n g R". */
@@ -630,13 +644,25 @@ static pu16 parse_tokobj(PdfDoc PFAR *d, Src PFAR *s)
             last = c;
             lex(s, t);
             if (t->type == T_DEND) { c = new_node(d, N_NULL); NODE(d, last)->next = c; break; }
+            if (d->lean && d->ldepth == 0 &&
+                (p_streq(d->arena + NODE(d, last)->child, NODE(d, last)->len, (KS + 0)) ||
+                 p_streq(d->arena + NODE(d, last)->child, NODE(d, last)->len, (KS + 10)) ||
+                 p_streq(d->arena + NODE(d, last)->child, NODE(d, last)->len, (KS + 17)))) {
+                skip_value(s, t);                     /* read later by scan */
+                c = new_node(d, N_NULL);
+                if (c == NIL) return NIL;
+                NODE(d, last)->next = c; last = c; NODE(d, o)->len++;
+                continue;
+            }
+            d->ldepth++;
             c = parse_tokobj(d, s);
+            d->ldepth--;
             if (c == NIL) return NIL;
             NODE(d, last)->next = c; last = c; NODE(d, o)->len++;
         }
         return o;
     case T_KW:
-        if (KW(t, (KS + 0)) || KW(t, (KS + 5))) {
+        if (KW(t, (KS + 26)) || KW(t, (KS + 31))) {
             o = new_node(d, N_BOOL); if (o != NIL) NODE(d, o)->val = (t->s[0] == 't');
             return o;
         }
@@ -661,14 +687,14 @@ pu16 parse_inline_dict(PdfDoc PFAR *d, Src PFAR *s)
     for (;;) {
         lex(s, t);
         if (t->type == T_EOF || t->type == T_ERR) return NIL;
-        if (t->type == T_KW && KW(t, (KS + 11))) return o;
+        if (t->type == T_KW && KW(t, (KS + 37))) return o;
         if (t->type != T_NAME) continue;
         c = node_str(d, N_NAME, t);
         if (c == NIL) return NIL;
         if (last == NIL) NODE(d, o)->child = c; else NODE(d, last)->next = c;
         last = c;
         lex(s, t);
-        if (t->type == T_KW && KW(t, (KS + 11))) { c = new_node(d, N_NULL); NODE(d, last)->next = c; return o; }
+        if (t->type == T_KW && KW(t, (KS + 37))) { c = new_node(d, N_NULL); NODE(d, last)->next = c; return o; }
         c = parse_tokobj(d, s);
         if (c == NIL) return NIL;
         NODE(d, last)->next = c; last = c; NODE(d, o)->len++;
@@ -697,27 +723,39 @@ static pi32 xref_lookup(PdfDoc PFAR *d, pi32 num)
  * Sets d->streamoff to stream data offset or -1. */
 static pu16 load_from_objstm(PdfDoc PFAR *d, pi32 stm, pu16 idx, pi32 num);
 
-pu16 load_obj(PdfDoc PFAR *d, pi32 num)
+/* Position d->lk just after "num g obj" (plain objects only). */
+pi16 obj_seek(PdfDoc PFAR *d, pi32 num)
 {
     pi32 off;
-    pu16 o; Tok PFAR *t = &d->tok;
-    d->streamoff = -1;
+    Tok PFAR *t = &d->tok;
     if (d->xtab && num >= 0 && num < (pi32)d->xcap && d->xtab[num] != XT_UNSET) {
         pu32 e = d->xtab[num];
-        if ((e >> 30) == 2) return load_from_objstm(d, (pi32)((e >> 12) & 0x3FFFFUL), (pu16)(e & 0xFFF), num);
-        if ((e >> 30) != 1) return NIL;
+        if ((e >> 30) != 1) return -1;
         off = (pi32)(e & 0x3FFFFFFFUL);
     } else off = xref_lookup(d, num);
-    if (off <= 0) return NIL;
+    if (off <= 0) return -1;
     src_seek(&d->lk, off);
-    lex(&d->lk, t); if (t->type != T_NUM) return NIL;
-    lex(&d->lk, t); if (t->type != T_NUM) return NIL;
-    lex(&d->lk, t); if (!KW(t, (KS + 14))) return NIL;
+    lex(&d->lk, t); if (t->type != T_NUM) return -1;
+    lex(&d->lk, t); if (t->type != T_NUM) return -1;
+    lex(&d->lk, t); if (!KW(t, (KS + 40))) return -1;
+    return 0;
+}
+
+pu16 load_obj(PdfDoc PFAR *d, pi32 num)
+{
+    pu16 o; Tok PFAR *t = &d->tok;
+    d->streamoff = -1;
+    d->ldepth = 0;
+    if (d->xtab && num >= 0 && num < (pi32)d->xcap && (d->xtab[num] >> 30) == 2 && d->xtab[num] != XT_UNSET) {
+        pu32 e = d->xtab[num];
+        return load_from_objstm(d, (pi32)((e >> 12) & 0x3FFFFUL), (pu16)(e & 0xFFF), num);
+    }
+    if (obj_seek(d, num)) return NIL;
     o = parse_obj(d, &d->lk);
     if (o == NIL) return NIL;
     if (NODE(d, o)->type == N_DICT) {
         lex(&d->lk, t);
-        if (KW(t, (KS + 18))) {
+        if (KW(t, (KS + 44))) {
             pi16 c = src_get(&d->lk);
             if (c == '\r') { if (src_peek(&d->lk) == '\n') src_get(&d->lk); }
             d->streamoff = src_tell(&d->lk);
@@ -796,21 +834,21 @@ pi16 stream_info(PdfDoc PFAR *d, pu16 sd, pi32 PFAR *len, pu8 PFAR *flags)
 {
     pi32 off = d->streamoff;
     pu16 mark = d->atop, f, i, n = 1;
-    pi32 l = node_int(d, dict_getr(d, sd, (KS + 25)), -1);
+    pi32 l = node_int(d, dict_getr(d, sd, (KS + 51)), -1);
     pi16 bad = 0;
     *flags = 0;
-    f = dict_getr(d, sd, (KS + 32));
+    f = dict_getr(d, sd, (KS + 58));
     if (f != NIL && NODE(d, f)->type == N_ARR) n = NODE(d, f)->len;
     for (i = 0; f != NIL && i < n; i++) {
         pu16 x = NODE(d, f)->type == N_ARR ? resolve(d, arr_at(d, f, i)) : f;
-        if (node_is(d, x, N_NAME, (KS + 39)) || node_is(d, x, N_NAME, (KS + 51))) {
+        if (node_is(d, x, N_NAME, (KS + 65)) || node_is(d, x, N_NAME, (KS + 77))) {
             if (*flags & SF_FLATE) bad = 1;
             *flags |= SF_FLATE;
-        } else if ((node_is(d, x, N_NAME, (KS + 54)) || node_is(d, x, N_NAME, (KS + 68))) && i == 0 && !*flags)
+        } else if ((node_is(d, x, N_NAME, (KS + 80)) || node_is(d, x, N_NAME, (KS + 94))) && i == 0 && !*flags)
             *flags |= SF_A85;
-        else if ((node_is(d, x, N_NAME, (KS + 72)) || node_is(d, x, N_NAME, (KS + 87))) && i == 0 && !*flags)
+        else if ((node_is(d, x, N_NAME, (KS + 98)) || node_is(d, x, N_NAME, (KS + 113))) && i == 0 && !*flags)
             *flags |= SF_AHX;
-        else if ((node_is(d, x, N_NAME, (KS + 91)) || node_is(d, x, N_NAME, (KS + 101))) && i == n - 1)
+        else if ((node_is(d, x, N_NAME, (KS + 117)) || node_is(d, x, N_NAME, (KS + 127))) && i == n - 1)
             *flags |= SF_DCT;
         else bad = 1;
     }
@@ -837,8 +875,8 @@ static pu16 load_from_objstm(PdfDoc PFAR *d, pi32 stm, pu16 idx, pi32 num)
     sd = load_obj(d, stm);
     soff = d->streamoff;
     if (sd == NIL || soff < 0) return NIL;
-    n = (pu16)node_int(d, dict_getr(d, sd, (KS + 105)), 0);
-    first = node_int(d, dict_getr(d, sd, (KS + 107)), -1);
+    n = (pu16)node_int(d, dict_getr(d, sd, (KS + 131)), 0);
+    first = node_int(d, dict_getr(d, sd, (KS + 133)), -1);
     d->streamoff = soff;
     if (first < 0 || stream_info(d, sd, &len, &flags) != 0) return NIL;
     src_stream(d, &s, d->rawbuf, d->cbuf, CBUF_SIZE, d->streamoff, len, flags);
@@ -872,36 +910,36 @@ static pi16 read_xref_stream(PdfDoc PFAR *d, pi32 off, pi16 depth)
     src_seek(&d->lk, off);
     lex(&d->lk, t); if (t->type != T_NUM) return PDF_E_XREF;
     lex(&d->lk, t); if (t->type != T_NUM) return PDF_E_XREF;
-    lex(&d->lk, t); if (!KW(t, (KS + 14))) return PDF_E_XREF;
+    lex(&d->lk, t); if (!KW(t, (KS + 40))) return PDF_E_XREF;
     sd = parse_obj(d, &d->lk);
     if (sd == NIL || NODE(d, sd)->type != N_DICT) return PDF_E_XREF;
     lex(&d->lk, t);
-    if (!KW(t, (KS + 18))) return PDF_E_XREF;
+    if (!KW(t, (KS + 44))) return PDF_E_XREF;
     c = (pu16)src_get(&d->lk);
     if (c == '\r' && src_peek(&d->lk) == '\n') src_get(&d->lk);
     d->streamoff = src_tell(&d->lk);
-    if (dict_get(d, sd, (KS + 113)) != NIL) return PDF_E_ENCRYPT;
+    if (dict_get(d, sd, (KS + 139)) != NIL) return PDF_E_ENCRYPT;
     if (d->root < 0) {
-        pu16 r = dict_get(d, sd, (KS + 121));
+        pu16 r = dict_get(d, sd, (KS + 147));
         if (r != NIL && NODE(d, r)->type == N_REF) d->root = NODE(d, r)->val;
     }
-    wa = dict_getr(d, sd, (KS + 126));
+    wa = dict_getr(d, sd, (KS + 152));
     for (i = 0; i < 3; i++) w[i] = (pi16)node_int(d, resolve(d, arr_at(d, wa, (pu16)i)), 0);
     rowlen = w[0] + w[1] + w[2];
     if (rowlen <= 0 || rowlen > 32 || w[0] > 4 || w[1] > 4 || w[2] > 4) return PDF_E_XREF;
-    size = node_int(d, dict_getr(d, sd, (KS + 128)), 0);
-    prev = node_int(d, dict_getr(d, sd, (KS + 133)), -1);
-    dp = dict_getr(d, sd, (KS + 138));
+    size = node_int(d, dict_getr(d, sd, (KS + 154)), 0);
+    prev = node_int(d, dict_getr(d, sd, (KS + 159)), -1);
+    dp = dict_getr(d, sd, (KS + 164));
     if (dp != NIL && NODE(d, dp)->type == N_ARR) dp = resolve(d, arr_at(d, dp, 0));
     if (dp != NIL) {
-        pred = (pi16)node_int(d, dict_getr(d, dp, (KS + 150)), 0);
-        cols = (pi16)node_int(d, dict_getr(d, dp, (KS + 160)), 1);
+        pred = (pi16)node_int(d, dict_getr(d, dp, (KS + 176)), 0);
+        cols = (pi16)node_int(d, dict_getr(d, dp, (KS + 186)), 1);
         if (pred >= 10 && cols != rowlen) return PDF_E_XREF;
     }
     if (stream_info(d, sd, &len, &flags) != 0) return PDF_E_FILTER;
     src_stream(d, &s, d->rawbuf, d->cbuf, CBUF_SIZE, d->streamoff, len, flags);
     for (i = 0; i < 32; i++) prow[i] = 0;
-    ix = dict_getr(d, sd, (KS + 168));
+    ix = dict_getr(d, sd, (KS + 194));
     {
         pu16 k = (ix != NIL && NODE(d, ix)->type == N_ARR) ? NODE(d, ix)->child : NIL;
         pi32 start = 0, count = size;
@@ -992,7 +1030,7 @@ static pi16 rebuild_xref(PdfDoc PFAR *d)
         pu16 o;
         if ((d->xtab[num] >> 30) != 1) continue;
         o = load_obj(d, num);
-        if (node_is(d, dict_get(d, o, (KS + 174)), N_NAME, (KS + 179))) d->root = num;
+        if (node_is(d, dict_get(d, o, (KS + 200)), N_NAME, (KS + 205))) d->root = num;
         d->atop = 0;
     }
     return d->root < 0 ? PDF_E_XREF : PDF_OK;
@@ -1010,11 +1048,11 @@ static pi16 read_xref(PdfDoc PFAR *d, pi32 off, pi16 depth)
     src_seek(&d->lk, off);
     lex(&d->lk, t);
     if (t->type == T_NUM) return read_xref_stream(d, off, depth);
-    if (!KW(t, (KS + 187))) return PDF_E_XREF;
+    if (!KW(t, (KS + 213))) return PDF_E_XREF;
     for (;;) {
         pi32 start, count;
         lex(&d->lk, t);
-        if (KW(t, (KS + 192))) break;
+        if (KW(t, (KS + 218))) break;
         if (t->type != T_NUM) return PDF_E_XREF;
         start = t->ival;
         lex(&d->lk, t);
@@ -1030,14 +1068,14 @@ static pi16 read_xref(PdfDoc PFAR *d, pi32 off, pi16 depth)
     }
     tr = parse_obj(d, &d->lk);
     if (tr == NIL || NODE(d, tr)->type != N_DICT) return PDF_E_XREF;
-    if (dict_get(d, tr, (KS + 113)) != NIL) return PDF_E_ENCRYPT;
+    if (dict_get(d, tr, (KS + 139)) != NIL) return PDF_E_ENCRYPT;
     if (d->root < 0) {
-        pu16 r = dict_get(d, tr, (KS + 121));
+        pu16 r = dict_get(d, tr, (KS + 147));
         if (r != NIL && NODE(d, r)->type == N_REF) d->root = NODE(d, r)->val;
     }
-    prev = node_int(d, dict_get(d, tr, (KS + 133)), -1);
+    prev = node_int(d, dict_get(d, tr, (KS + 159)), -1);
     {
-        pi32 xs = node_int(d, dict_get(d, tr, (KS + 200)), -1);     /* hybrid file */
+        pi32 xs = node_int(d, dict_get(d, tr, (KS + 226)), -1);     /* hybrid file */
         d->atop = mark;
         if (xs > 0 && d->xtab) read_xref_stream(d, xs, 16);
     }
@@ -1089,7 +1127,7 @@ pi16 PAPI pdf_open(pu16 file, pi32 sz, PdfReadFn rd, pu8 PFAR *work, pu16 worksi
     if (n <= 9) return PDF_E_IO;
     sx = -1;
     for (i = n - 9; i >= 0; i--) {
-        if (tail[i] == 's' && p_streq(tail + i, 9, (KS + 208))) {
+        if (tail[i] == 's' && p_streq(tail + i, 9, (KS + 234))) {
             pi16 k = i + 9; sx = 0;
             while (k < n && IS_WS(tail[k])) k++;
             while (k < n && tail[k] >= '0' && tail[k] <= '9') sx = sx * 10 + (tail[k++] - '0');
@@ -1107,11 +1145,11 @@ pi16 PAPI pdf_open(pu16 file, pi32 sz, PdfReadFn rd, pu8 PFAR *work, pu16 worksi
     {
         pu16 r = load_obj(d, d->root), pg;
         if (r == NIL) return PDF_E_XREF;
-        pg = dict_get(d, r, (KS + 218));
+        pg = dict_get(d, r, (KS + 244));
         if (pg == NIL || NODE(d, pg)->type != N_REF) return PDF_E_XREF;
         d->pages = NODE(d, pg)->val;
         r = load_obj(d, d->pages);
-        d->npages = (pi16)node_int(d, dict_getr(d, r, (KS + 224)), 0);
+        d->npages = (pi16)node_int(d, dict_getr(d, r, (KS + 250)), 0);
         d->atop = 0;
         if (d->npages <= 0) return PDF_E_PAGE;
     }
@@ -1146,15 +1184,15 @@ pi16 find_page(PdfDoc PFAR *d, pi16 idx)
     while (guard++ < 64) {
         pu16 o = load_obj(d, node), kids, k;
         if (o == NIL) break;
-        if (dict_get(d, o, (KS + 230)) != NIL) resobj = node;
-        if (dict_get(d, o, (KS + 240)) != NIL) get_box(d, dict_get(d, o, (KS + 240)), box);
-        if (dict_get(d, o, (KS + 249)) != NIL) rot = (pi16)node_int(d, dict_getr(d, o, (KS + 249)), 0);
-        kids = dict_getr(d, o, (KS + 256));
+        if (dict_get(d, o, (KS + 256)) != NIL) resobj = node;
+        if (dict_get(d, o, (KS + 266)) != NIL) get_box(d, dict_get(d, o, (KS + 266)), box);
+        if (dict_get(d, o, (KS + 275)) != NIL) rot = (pi16)node_int(d, dict_getr(d, o, (KS + 275)), 0);
+        kids = dict_getr(d, o, (KS + 282));
         if (kids == NIL || NODE(d, kids)->type != N_ARR) {
             o = load_obj(d, node);
-            if (dict_get(d, o, (KS + 261)) != NIL) {
+            if (dict_get(d, o, (KS + 287)) != NIL) {
                 fx cb[4]; cb[0] = box[0]; cb[1] = box[1]; cb[2] = box[2]; cb[3] = box[3];
-                get_box(d, dict_get(d, o, (KS + 261)), cb);
+                get_box(d, dict_get(d, o, (KS + 287)), cb);
                 if (cb[2] > cb[0] && cb[3] > cb[1]) { box[0] = cb[0]; box[1] = cb[1]; box[2] = cb[2]; box[3] = cb[3]; }
             }
             d->pageobj = node; d->resobj = resobj;
@@ -1171,8 +1209,8 @@ pi16 find_page(PdfDoc PFAR *d, pi16 idx)
             kn = NODE(d, k)->val;
             ko = load_obj(d, kn);
             if (ko == NIL) { d->atop = m2; continue; }
-            if (node_is(d, dict_get(d, ko, (KS + 174)), N_NAME, (KS + 218)) || dict_get(d, ko, (KS + 256)) != NIL)
-                cnt = node_int(d, dict_getr(d, ko, (KS + 224)), 1);
+            if (node_is(d, dict_get(d, ko, (KS + 200)), N_NAME, (KS + 244)) || dict_get(d, ko, (KS + 282)) != NIL)
+                cnt = node_int(d, dict_getr(d, ko, (KS + 250)), 1);
             else cnt = 1;
             d->atop = m2;
             if (idx < cnt) { node = kn; break; }
@@ -1202,17 +1240,17 @@ void PAPI pdf_errtext(pi16 err, char PFAR *buf, pu16 size)
     const char PFAR *m;
     pu16 i;
     switch (err) {
-    case PDF_E_IO:      m = (KS + 269); break;
-    case PDF_E_NOTPDF:  m = (KS + 280); break;
-    case PDF_E_XREFSTM: m = (KS + 296); break;
-    case PDF_E_XREF:    m = (KS + 343); break;
-    case PDF_E_ENCRYPT: m = (KS + 374); break;
-    case PDF_E_SYNTAX:  m = (KS + 394); break;
-    case PDF_E_NOMEM:   m = (KS + 407); break;
-    case PDF_E_PAGE:    m = (KS + 425); break;
-    case PDF_E_FILTER:  m = (KS + 446); break;
-    case PDF_E_INFLATE: m = (KS + 472); break;
-    default:            m = (KS + 498); break;
+    case PDF_E_IO:      m = (KS + 295); break;
+    case PDF_E_NOTPDF:  m = (KS + 306); break;
+    case PDF_E_XREFSTM: m = (KS + 322); break;
+    case PDF_E_XREF:    m = (KS + 369); break;
+    case PDF_E_ENCRYPT: m = (KS + 400); break;
+    case PDF_E_SYNTAX:  m = (KS + 420); break;
+    case PDF_E_NOMEM:   m = (KS + 433); break;
+    case PDF_E_PAGE:    m = (KS + 451); break;
+    case PDF_E_FILTER:  m = (KS + 472); break;
+    case PDF_E_INFLATE: m = (KS + 498); break;
+    default:            m = (KS + 524); break;
     }
     for (i = 0; i + 1 < size && m[i]; i++) buf[i] = m[i];
     if (size) buf[i] = 0;
@@ -1386,7 +1424,7 @@ static const unsigned short TABSEG ENC_MAC[256] = {
   0,210,218,219,217,305,710,732,175,728,729,730,184,733,731,711,
 };
 static const unsigned char TABSEG U_A0_TO_GEOS[96] = {
-  202,193,162,163,63,180,63,164,172,169,187,199,194,45,168,248,
+  202,193,162,163,219,180,63,164,172,169,187,199,194,45,168,248,
   161,177,63,63,171,181,166,225,252,63,188,200,63,63,63,192,
   203,231,229,204,128,129,174,130,233,131,230,232,237,234,235,236,
   63,132,241,238,239,205,133,63,175,244,242,243,134,63,63,167,
@@ -2032,7 +2070,7 @@ static void load_tounicode(PdfDoc PFAR *d, Font PFAR *f, pu16 ref)
         lex(&s, t);
         if (t->type == T_EOF) break;
         if (t->type != T_KW) continue;
-        if (p_streq(t->s, t->len, (KS + 505))) {
+        if (p_streq(t->s, t->len, (KS + 531))) {
             for (;;) {
                 pu16 c;
                 lex(&s, t); if (t->type != T_STR) break;
@@ -2040,7 +2078,7 @@ static void load_tounicode(PdfDoc PFAR *d, Font PFAR *f, pu16 ref)
                 lex(&s, t); if (t->type != T_STR) break;
                 tu_set(d, f, c, tu_dst(t));
             }
-        } else if (p_streq(t->s, t->len, (KS + 517))) {
+        } else if (p_streq(t->s, t->len, (KS + 543))) {
             for (;;) {
                 pu16 lo, hi, u; pu32 c;
                 lex(&s, t); if (t->type != T_STR) break;
@@ -2116,22 +2154,22 @@ static void tu_set(PdfDoc PFAR *d, Font PFAR *f, pu16 code, pu16 uni)
 
 static pu8 font_family(PdfDoc PFAR *d, const pu8 PFAR *n, pu16 len, pu16 desc, pu8 PFAR *style)
 {
-    pi32 flags = node_int(d, dict_getr(d, desc, (KS + 530)), 0);
+    pi32 flags = node_int(d, dict_getr(d, desc, (KS + 556)), 0);
     *style = 0;
-    if (p_contains(n, len, (KS + 536)) || p_contains(n, len, (KS + 541)) || p_contains(n, len, (KS + 547)) ||
-        p_contains(n, len, (KS + 553)) || p_contains(n, len, (KS + 562)) || (flags & 0x40000L)) *style |= PS_BOLD;
-    if (p_contains(n, len, (KS + 567)) || p_contains(n, len, (KS + 574)) || (flags & 0x40)) *style |= PS_ITALIC;
-    if (p_contains(n, len, (KS + 582)) || p_contains(n, len, (KS + 590)) || p_contains(n, len, (KS + 595)) ||
-        p_contains(n, len, (KS + 602)) || p_contains(n, len, (KS + 613)) || (flags & 1)) return 2;
-    if (p_contains(n, len, (KS + 618)) || p_contains(n, len, (KS + 623)) || p_contains(n, len, (KS + 629)) ||
-        p_contains(n, len, (KS + 639)) || p_contains(n, len, (KS + 647)) || p_contains(n, len, (KS + 655)) ||
-        p_contains(n, len, (KS + 662)) || p_contains(n, len, (KS + 671)) || p_contains(n, len, (KS + 679)) ||
-        p_contains(n, len, (KS + 686)) || p_contains(n, len, (KS + 693)) || p_contains(n, len, (KS + 699))) return 1;
-    if (p_contains(n, len, (KS + 709)) || p_contains(n, len, (KS + 715)) || p_contains(n, len, (KS + 721)) ||
-        p_contains(n, len, (KS + 727)) || p_contains(n, len, (KS + 735)) || p_contains(n, len, (KS + 744)) ||
-        p_contains(n, len, (KS + 752)) || p_contains(n, len, (KS + 757)) || p_contains(n, len, (KS + 766)) ||
-        p_contains(n, len, (KS + 773)) || p_contains(n, len, (KS + 781)) || p_contains(n, len, (KS + 785)) ||
-        p_contains(n, len, (KS + 797)) || p_contains(n, len, (KS + 804)) || p_contains(n, len, (KS + 811)) ||
+    if (p_contains(n, len, (KS + 562)) || p_contains(n, len, (KS + 567)) || p_contains(n, len, (KS + 573)) ||
+        p_contains(n, len, (KS + 579)) || p_contains(n, len, (KS + 588)) || (flags & 0x40000L)) *style |= PS_BOLD;
+    if (p_contains(n, len, (KS + 593)) || p_contains(n, len, (KS + 600)) || (flags & 0x40)) *style |= PS_ITALIC;
+    if (p_contains(n, len, (KS + 608)) || p_contains(n, len, (KS + 616)) || p_contains(n, len, (KS + 621)) ||
+        p_contains(n, len, (KS + 628)) || p_contains(n, len, (KS + 639)) || (flags & 1)) return 2;
+    if (p_contains(n, len, (KS + 644)) || p_contains(n, len, (KS + 649)) || p_contains(n, len, (KS + 655)) ||
+        p_contains(n, len, (KS + 665)) || p_contains(n, len, (KS + 673)) || p_contains(n, len, (KS + 681)) ||
+        p_contains(n, len, (KS + 688)) || p_contains(n, len, (KS + 697)) || p_contains(n, len, (KS + 705)) ||
+        p_contains(n, len, (KS + 712)) || p_contains(n, len, (KS + 719)) || p_contains(n, len, (KS + 725))) return 1;
+    if (p_contains(n, len, (KS + 735)) || p_contains(n, len, (KS + 741)) || p_contains(n, len, (KS + 747)) ||
+        p_contains(n, len, (KS + 753)) || p_contains(n, len, (KS + 761)) || p_contains(n, len, (KS + 770)) ||
+        p_contains(n, len, (KS + 778)) || p_contains(n, len, (KS + 783)) || p_contains(n, len, (KS + 792)) ||
+        p_contains(n, len, (KS + 799)) || p_contains(n, len, (KS + 807)) || p_contains(n, len, (KS + 811)) ||
+        p_contains(n, len, (KS + 823)) || p_contains(n, len, (KS + 830)) || p_contains(n, len, (KS + 837)) ||
         (flags & 2)) return 0;
     return 1;
 }
@@ -2158,7 +2196,7 @@ static void simple_tables(PdfDoc PFAR *d, Font PFAR *f, const pu16 PFAR *enc, pu
     pu16 PFAR *uni = d->scratch;
     for (i = 0; i < 256; i++) uni[i] = enc[i];
     if (encobj != NIL) {
-        pu16 diff = dict_getr(d, encobj, (KS + 821)), c;
+        pu16 diff = dict_getr(d, encobj, (KS + 847)), c;
         pi16 code = 0;
         if (diff != NIL && NODE(d, diff)->type == N_ARR)
             for (c = NODE(d, diff)->child; c != NIL; c = NODE(d, c)->next) {
@@ -2189,24 +2227,33 @@ static void simple_tables(PdfDoc PFAR *d, Font PFAR *f, const pu16 PFAR *enc, pu
 
 /* Type3: code -> glyph procedure (object number) via /Encoding /Differences
  * and /CharProcs; widths rescaled to 1/1000 em. */
-static void load_type3(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pu16 encd)
+/* glyph units per em from /FontMatrix; 0 if the matrix is not plain scaling */
+static pu16 t3_upm(PdfDoc PFAR *d, pu16 fd)
 {
-    pu16 cp = dict_getr(d, fd, (KS + 833)), dif, e, i;
-    pu16 fm = dict_getr(d, fd, (KS + 843));
+    pu16 fm = dict_getr(d, fd, (KS + 859));
     fx m0 = node_fx(d, resolve(d, arr_at(d, fm, 0)), 0), m1, m2;
     pu16 upm = 1000;
-    pi16 code = 0;
-    if (cp == NIL || NODE(d, cp)->type != N_DICT || encd == NIL) return;
     m1 = node_fx(d, resolve(d, arr_at(d, fm, 1)), 0);
     m2 = node_fx(d, resolve(d, arr_at(d, fm, 2)), 0);
-    if (m0 <= 0 || m1 != 0 || m2 != 0) return;          /* only plain scaling */
+    if (m0 <= 0 || m1 != 0 || m2 != 0) return 0;         /* only plain scaling */
     if (m0 < FXONE) {
         pu32 u = (pu32)(0xFFFFFFFFUL / (pu32)m0) >> 16;  /* about 1/m0 */
         upm = (pu16)u;
         if (u > 980 && u < 1020) upm = 1000;             /* 0.001 is not exact in 16.16 */
         else if (u > 2000 && u < 2100) upm = 2048;
     }
-    dif = dict_getr(d, encd, (KS + 821));
+    return upm;
+}
+
+static void load_type3(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pu16 encd)
+{
+    pu16 cp = dict_getr(d, fd, (KS + 0)), dif, e, i;
+    pu16 upm;
+    pi16 code = 0;
+    if (cp == NIL || NODE(d, cp)->type != N_DICT || encd == NIL) return;
+    upm = t3_upm(d, fd);
+    if (!upm) return;
+    dif = dict_getr(d, encd, (KS + 847));
     if (dif == NIL || NODE(d, dif)->type != N_ARR) return;
     f->t3 = (pu16 PFAR *)fp_alloc(d, 512);
     if (!f->t3) return;
@@ -2240,36 +2287,141 @@ static void load_type3(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pu16 encd)
         for (i = 0; i < 256; i++) f->w4[i] = (pu8)(((pu32)f->w4[i] * 1000U) / upm);
 }
 
-static void load_font(PdfDoc PFAR *d, const pu8 PFAR *res, pu16 reslen, pu16 fd)
+
+/* ---- Type3 fonts too big for the arena -------------------------------
+ * The GeoWorks PDF driver writes ~220 glyphs per Type3 font; the parsed
+ * /CharProcs, /Encoding and /Widths would not fit into the 8 KB arena.
+ * load_obj then runs in "lean" mode (these three keys are skipped) and the
+ * values are read token by token straight from the file here. */
+static pu16 name_hash(const pu8 PFAR *s, pu16 n);
+
+/* glyph name hash for matching /Differences with /CharProcs; never 0 */
+static pu16 t3_hash(const pu8 PFAR *s, pu16 n)
+{
+    pu16 h = name_hash(s, n);
+    return h ? h : 1;
+}
+
+/* d->tok holds the start of a dictionary: walk it (one level) up to key,
+ * then read the first token of its value into d->tok, following one
+ * indirect reference. Returns 0 if found. */
+static pi16 scan_subkey(PdfDoc PFAR *d, const char PFAR *key)
+{
+    Tok PFAR *t = &d->tok;
+    if (t->type != T_DBEG) return -1;
+    for (;;) {
+        lex(&d->lk, t);
+        if (t->type == T_DEND || t->type == T_EOF || t->type == T_ERR) return -1;
+        if (t->type != T_NAME) continue;
+        if (p_streq(t->s, t->len, key)) break;
+        lex(&d->lk, t);
+        skip_value(&d->lk, t);
+    }
+    lex(&d->lk, t);
+    if (t->type == T_NUM && t->isint && t->ival > 0) {
+        pi32 ref = t->ival;
+        if (is_ref_ahead(&d->lk)) {
+            if (obj_seek(d, ref)) return -1;
+            lex(&d->lk, t);
+        }
+    }
+    return 0;
+}
+
+/* the same for the top-level dictionary of object num */
+static pi16 scan_key(PdfDoc PFAR *d, pi32 num, const char PFAR *key)
+{
+    if (obj_seek(d, num)) return -1;
+    lex(&d->lk, &d->tok);
+    return scan_subkey(d, key);
+}
+
+static void load_type3_lean(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pi32 num)
+{
+    Tok PFAR *t = &d->tok;
+    pu16 PFAR *hash = d->scratch;          /* code -> glyph name hash */
+    pu16 upm = t3_upm(d, fd), i;
+    pi16 code = 0;
+    if (!upm || !f->map || !f->w4) return;
+    f->t3 = (pu16 PFAR *)fp_alloc(d, 512);
+    if (!f->t3) return;
+    for (i = 0; i < 256; i++) { f->t3[i] = 0; hash[i] = 0; }
+    f->t3upm = upm;
+    /* /Encoding << /Differences [...] >> (the driver writes no BaseEncoding) */
+    if (scan_key(d, num, (KS + 17)) == 0 && scan_subkey(d, (KS + 847)) == 0 && t->type == T_ABEG)
+        for (;;) {
+            lex(&d->lk, t);
+            if (t->type == T_AEND || t->type == T_EOF || t->type == T_ERR) break;
+            if (t->type == T_NUM) { code = (pi16)t->ival; continue; }
+            if (t->type != T_NAME) continue;
+            if (code >= 0 && code < 256) {
+                hash[code] = t3_hash(t->s, t->len);
+                f->map[code] = uni_geos(glyph_uni(t->s, t->len));
+            }
+            code++;
+        }
+    /* /Widths, starting at /FirstChar (plain numbers, as the driver writes) */
+    if (scan_key(d, num, (KS + 870)) == 0 && t->type == T_NUM) code = (pi16)t->ival;
+    else code = 0;
+    if (scan_key(d, num, (KS + 10)) == 0 && t->type == T_ABEG)
+        for (;;) {
+            pi32 w;
+            lex(&d->lk, t);
+            if (t->type != T_NUM) break;
+            w = t->isint ? t->ival : (t->num >> 16);
+            if (w < 0) w = 0;
+            w = (w * 1000L) / upm;
+            if ((pu16)code < 256) f->w4[code] = (pu8)(w > 1018 ? 255 : (w + 2) >> 2);
+            code++;
+        }
+    /* /CharProcs << /name n 0 R ... >> */
+    if (scan_key(d, num, (KS + 0)) == 0 && t->type == T_DBEG) {
+        for (;;) {
+            pu16 h;
+            lex(&d->lk, t);
+            if (t->type == T_DEND || t->type == T_EOF || t->type == T_ERR) break;
+            if (t->type != T_NAME) continue;
+            h = t3_hash(t->s, t->len);
+            lex(&d->lk, t);
+            if (t->type == T_NUM && t->isint && t->ival > 0 && t->ival < 65536L) {
+                pu16 obj = (pu16)t->ival;
+                if (is_ref_ahead(&d->lk))
+                    for (i = 0; i < 256; i++) if (hash[i] == h) f->t3[i] = obj;
+            } else skip_value(&d->lk, t);
+        }
+    }
+}
+
+static void load_font(PdfDoc PFAR *d, const pu8 PFAR *res, pu16 reslen, pu16 fd, pi32 leanobj)
 {
     Font PFAR *f;
     pu16 sub, base, desc, tu;
     pu8 fam, style, symbol = 0;
-    const pu8 PFAR *bn = (const pu8 PFAR *)(KS + 854); pu16 bl = 0;
+    const pu8 PFAR *bn = (const pu8 PFAR *)(KS + 880); pu16 bl = 0;
     if (d->nfonts >= MAXFONTS || fd == NIL || NODE(d, fd)->type != N_DICT) return;
     f = &d->fonts[d->nfonts];
     p_memset(f, 0, sizeof(Font));
     if (reslen > sizeof(f->res) - 1) reslen = sizeof(f->res) - 1;
     p_memcpy(f->res, res, reslen);
-    sub = dict_getr(d, fd, (KS + 855));
-    base = dict_getr(d, fd, (KS + 863));
+    sub = dict_getr(d, fd, (KS + 881));
+    base = dict_getr(d, fd, (KS + 889));
     if (base != NIL && NODE(d, base)->type == N_NAME) { bn = d->arena + NODE(d, base)->child; bl = NODE(d, base)->len; }
     if (bl > 7 && bn[6] == '+') { bn += 7; bl -= 7; }
-    desc = dict_getr(d, fd, (KS + 872));
-    if (node_is(d, sub, N_NAME, (KS + 887))) {
-        pu16 df = dict_getr(d, fd, (KS + 893)), w;
+    desc = dict_getr(d, fd, (KS + 898));
+    if (node_is(d, sub, N_NAME, (KS + 913))) {
+        pu16 df = dict_getr(d, fd, (KS + 919)), w;
         pu16 room;
         df = resolve(d, arr_at(d, df, 0));
-        desc = dict_getr(d, df, (KS + 872));
+        desc = dict_getr(d, df, (KS + 898));
         fam = font_family(d, bn, bl, desc, &style);
         f->twobyte = 1;
-        f->dw = (pu16)node_int(d, dict_getr(d, df, (KS + 909)), 1000);
+        f->dw = (pu16)node_int(d, dict_getr(d, df, (KS + 935)), 1000);
         room = (pu16)((FPOOL_SIZE - d->ftop) / sizeof(CidEnt));
         if (room > 1200) room = 1200;
         if (room < 16) goto done;
         f->ent = (CidEnt PFAR *)fp_alloc(d, (pu16)(room * sizeof(CidEnt)));
         d->entcap = room;
-        w = dict_getr(d, df, (KS + 126));
+        w = dict_getr(d, df, (KS + 152));
         if (w != NIL && NODE(d, w)->type == N_ARR) {
             pu16 c = NODE(d, w)->child;
             while (c != NIL) {
@@ -2300,16 +2452,16 @@ static void load_font(PdfDoc PFAR *d, const pu8 PFAR *res, pu16 reslen, pu16 fd)
             }
         }
         ent_sort(f);
-        tu = dict_get(d, fd, (KS + 912));
+        tu = dict_get(d, fd, (KS + 938));
         load_tounicode(d, f, tu);
         /* give back unused entries */
         d->ftop = (pu16)(((pu8 PFAR *)(f->ent + f->nent)) - d->fpool);
     } else {
-        pu16 enc = dict_getr(d, fd, (KS + 922)), encd = NIL;
+        pu16 enc = dict_getr(d, fd, (KS + 17)), encd = NIL;
         const pu16 PFAR *base_enc;
         pu16 missing;
-        pi32 first = node_int(d, dict_getr(d, fd, (KS + 931)), 0);
-        pu16 widths = dict_getr(d, fd, (KS + 941));
+        pi32 first = node_int(d, dict_getr(d, fd, (KS + 870)), 0);
+        pu16 widths = dict_getr(d, fd, (KS + 10));
         fam = font_family(d, bn, bl, desc, &style);
         if (p_contains(bn, bl, (KS + 948))) symbol = 1;
         if (p_contains(bn, bl, (KS + 955)) || p_contains(bn, bl, (KS + 963))) symbol = 2;
@@ -2327,9 +2479,12 @@ static void load_font(PdfDoc PFAR *d, const pu8 PFAR *res, pu16 reslen, pu16 fd)
         simple_tables(d, f, base_enc, encd,
                       widths == NIL ? std_widths(bn, bl, fam, style) : 0,
                       widths, first, missing, symbol);
-        if (!symbol) load_tounicode(d, f, dict_get(d, fd, (KS + 912)));
+        if (!symbol) load_tounicode(d, f, dict_get(d, fd, (KS + 938)));
         f->dw = 500;
-        if (node_is(d, sub, N_NAME, (KS + 1057))) load_type3(d, f, fd, encd);
+        if (node_is(d, sub, N_NAME, (KS + 1057))) {
+            if (leanobj > 0) load_type3_lean(d, f, fd, leanobj);
+            else load_type3(d, f, fd, encd);
+        }
     }
 done:
     f->gfont = fam == 0 ? PF_ROMAN : fam == 1 ? PF_SANS : PF_MONO;
@@ -2352,7 +2507,7 @@ static void load_page_fonts(PdfDoc PFAR *d)
     d->nfonts = 0; d->ftop = 0; d->nxo = 0;
     if (d->resobj < 0) return;
     o = load_obj(d, d->resobj);
-    load_res(d, dict_getr(d, o, (KS + 230)));
+    load_res(d, dict_getr(d, o, (KS + 256)));
     d->atop = mark;
 }
 
@@ -2370,7 +2525,7 @@ static void load_res(PdfDoc PFAR *d, pu16 res)
                 pu16 v = kn->next, m2 = d->atop, i;
                 if (v == NIL) break;
                 if (kn->type == N_NAME) {
-                    pu16 st = dict_getr(d, resolve(d, v), (KS + 855));
+                    pu16 st = dict_getr(d, resolve(d, v), (KS + 881));
                     (void)i;
                     d->xohash[d->nxo] = name_hash(d->arena + kn->child, kn->len);
                     d->xoimg[d->nxo] = (pu8)(node_is(d, st, N_NAME, (KS + 1071)) ? 1 : node_is(d, st, N_NAME, (KS + 1077)) ? 2 : 0);
@@ -2387,7 +2542,20 @@ static void load_res(PdfDoc PFAR *d, pu16 res)
         Node PFAR *kn = NODE(d, k);
         pu16 v = kn->next, m2 = d->atop;
         if (v == NIL) break;
-        if (kn->type == N_NAME) load_font(d, d->arena + kn->child, kn->len, resolve(d, v));
+        if (kn->type == N_NAME) {
+            pu16 fd = resolve(d, v);
+            pi32 lean = 0;
+            if (fd == NIL && NODE(d, v)->type == N_REF) {
+                /* too big for the arena: load without the glyph tables
+                 * (load_font reads them for Type3 fonts) */
+                d->atop = m2;
+                lean = NODE(d, v)->val;
+                d->lean = 1;
+                fd = load_obj(d, lean);
+                d->lean = 0;
+            }
+            load_font(d, d->arena + NODE(d, k)->child, NODE(d, k)->len, fd, lean);
+        }
         d->atop = m2;
         k = NODE(d, v)->next;
     }
@@ -2458,14 +2626,18 @@ static void show_glyph(PdfDoc PFAR *d, pu8 ch, pu16 w, pu8 isspace, fx PFAR *trm
 }
 
 /* Draw Type3 glyphs as outlines when they are large enough or not upright;
- * small upright ones stay GEOS text (keeps the display list small). */
+ * small upright ones too while there is room, the rest stays GEOS text
+ * (keeps the display list small). */
 static pi16 t3_wanted(PdfDoc PFAR *d, fx PFAR *trm)
 {
     GState PFAR *g = GS(d);
     fx ta = trm[0] < 0 ? -trm[0] : trm[0], tb = trm[1] < 0 ? -trm[1] : trm[1];
     fx size = fx_mul(g->fs, mat_scale(trm));
     if (tb > (ta >> 2)) return 1;
-    return size >= FX(14);
+    if (size >= FX(14)) return 1;
+    /* small glyphs too (embedded fonts like Fraktur have no GEOS twin),
+     * as long as the display list is less than half full */
+    return size >= FX(7) && d->dlpos < (d->dlsize >> 1);
 }
 
 /* Run a Type3 glyph procedure as a path in the text position. Only plain
@@ -3566,7 +3738,7 @@ static pi16 img_cs(PdfDoc PFAR *d, pu16 csn, ImgInfo PFAR *ii)
         }
         if (node_is(d, k, N_NAME, (KS + 1097))) {
             pu16 st = resolve(d, arr_at(d, csn, 1));
-            pi32 n = node_int(d, dict_getr(d, st, (KS + 105)), 3);
+            pi32 n = node_int(d, dict_getr(d, st, (KS + 131)), 3);
             ii->nc = (pu8)n; ii->cs = n == 1 ? 0 : n == 4 ? 2 : 1;
             return n == 1 || n == 3 || n == 4;
         }
@@ -3586,7 +3758,7 @@ static pi16 img_info(PdfDoc PFAR *d, pu16 dict, ImgInfo PFAR *ii, pu8 inl)
 {
     pu16 dn, dp;
     p_memset(ii, 0, sizeof(ImgInfo));
-    ii->w = (pu16)node_int(d, (inl ? dict_getr(d, dict, (KS + 126)) : dict_getr(d, dict, (KS + 1179))), 0);
+    ii->w = (pu16)node_int(d, (inl ? dict_getr(d, dict, (KS + 152)) : dict_getr(d, dict, (KS + 1179))), 0);
     ii->h = (pu16)node_int(d, (inl ? dict_getr(d, dict, (KS + 1185)) : dict_getr(d, dict, (KS + 1187))), 0);
     ii->bpc = (pu8)node_int(d, (inl ? dict_getr(d, dict, (KS + 1194)) : dict_getr(d, dict, (KS + 1198))), 1);
     dn = (inl ? dict_getr(d, dict, (KS + 1215)) : dict_getr(d, dict, (KS + 1218)));
@@ -3597,10 +3769,10 @@ static pi16 img_info(PdfDoc PFAR *d, pu16 dict, ImgInfo PFAR *ii, pu8 inl)
         fx v0 = node_fx(d, resolve(d, arr_at(d, dn, 0)), 0), v1 = node_fx(d, resolve(d, arr_at(d, dn, 1)), FXONE);
         if (v0 > v1) ii->inv = 1;
     }
-    dp = (inl ? dict_getr(d, dict, (KS + 1251)) : dict_getr(d, dict, (KS + 138)));
+    dp = (inl ? dict_getr(d, dict, (KS + 1251)) : dict_getr(d, dict, (KS + 164)));
     if (dp != NIL && NODE(d, dp)->type == N_ARR) dp = resolve(d, arr_at(d, dp, NODE(d, dp)->len - 1));
     if (dp != NIL && NODE(d, dp)->type == N_DICT) {
-        pi32 pr = node_int(d, dict_getr(d, dp, (KS + 150)), 1);
+        pi32 pr = node_int(d, dict_getr(d, dp, (KS + 176)), 1);
         if (pr >= 10) ii->pred = 10;
         else if (pr > 1) return 0;
     }
@@ -3620,8 +3792,8 @@ static void inline_image(PdfDoc PFAR *d)
         f = dict_getr(d, dict, (KS + 1254));
         if (f != NIL && NODE(d, f)->type == N_ARR && NODE(d, f)->len == 1) f = resolve(d, arr_at(d, f, 0));
         if (f == NIL) ok = 1;
-        else if (node_is(d, f, N_NAME, (KS + 87)) || node_is(d, f, N_NAME, (KS + 72))) { ii.hex = 1; ok = 1; }
-        else if (node_is(d, f, N_NAME, (KS + 101)) || node_is(d, f, N_NAME, (KS + 91))) { ii.dct = 1; ok = 1; }
+        else if (node_is(d, f, N_NAME, (KS + 113)) || node_is(d, f, N_NAME, (KS + 98))) { ii.hex = 1; ok = 1; }
+        else if (node_is(d, f, N_NAME, (KS + 127)) || node_is(d, f, N_NAME, (KS + 117))) { ii.dct = 1; ok = 1; }
         if (ii.pred) ok = 0;
     }
     src_get(&d->cs);                             /* single white space after ID */
@@ -3692,7 +3864,7 @@ static void run_form(PdfDoc PFAR *d, pi16 k)
     mx = dict_getr(d, sd, (KS + 1256));
     if (mx != NIL && NODE(d, mx)->type == N_ARR && NODE(d, mx)->len == 6)
         for (i = 0; i < 6; i++) m[i] = node_fx(d, resolve(d, arr_at(d, mx, (pu16)i)), m[i]);
-    res = dict_getr(d, sd, (KS + 230));
+    res = dict_getr(d, sd, (KS + 256));
     if (res != NIL) load_res(d, res);
     d->atop = 0;
     d->gsp = 0;

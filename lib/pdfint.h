@@ -149,6 +149,7 @@ struct PdfDoc {
     PdfReadFn rd;
     pu32 PFAR *xtab; pu16 xcap;   /* xref table from xref streams (app)  */
     pu8 incontent;               /* a content stream holds the inflater  */
+    pu8 lean, ldepth;            /* skip big font arrays while parsing   */
     pu8 nxo;                     /* XObjects of the page                 */
     pu16 xohash[MAXXO]; pu8 xoimg[MAXXO]; pu16 xoobj[MAXXO];   /* xoimg: 1 image 2 form */
     struct { pu16 obj, ps, pe; fx ctm[6]; pu8 col, form; } job[MAXJOB]; pu8 njob;
@@ -230,6 +231,9 @@ pi16 src_stream(PdfDoc PFAR *d, Src PFAR *s, pu8 PFAR *rawbuf, pu8 PFAR *outbuf,
                 pu16 outsize, pi32 off, pi32 len, pu8 flate);
 pi16 lex(Src PFAR *s, Tok PFAR *t);
 pu16 load_obj(PdfDoc PFAR *d, pi32 num);
+pi16 obj_seek(PdfDoc PFAR *d, pi32 num);
+pi16 is_ref_ahead(Src PFAR *s);
+void skip_value(Src PFAR *s, Tok PFAR *t);
 pu16 resolve(PdfDoc PFAR *d, pu16 o);
 pu16 dict_get(PdfDoc PFAR *d, pu16 dict, const char PFAR *key);
 pu16 dict_getr(PdfDoc PFAR *d, pu16 dict, const char PFAR *key);

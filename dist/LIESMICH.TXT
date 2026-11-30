@@ -1,4 +1,4 @@
-PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.14i
+PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.15
 
 Installation (GeoWorks vorher sauber beenden):
   PDFCORE.GEO  ->  GEOWORKS\SYSTEM
@@ -39,6 +39,12 @@ PDF-Dateien per Doppelklick im GeoManager oeffnen:
   startet. PDFVIEW.GEO muss in WORLD liegen. Danach GeoWorks neu
   starten. Der PDF-Betrachter sollte vorher geschlossen sein.
 
+Neu in 0.15: Eingebettete Schriften des PDF-Druckertreibers (z.B.
+  FetteFraktur, Callalily) erscheinen in ihrer eigenen Form statt in einer
+  Ersatzschrift; Umlaute und Zeichen ab 80h stimmen, das Zeichen DBh
+  (Waehrungszeichen bzw. Euro) erscheint richtig. Hilfe als echtes
+  Hilfefenster wie in GeoZeit (Bildlaufleiste, Mausrad, Seite hoch/runter);
+  die alte selbstgezeichnete Hilfeseite ist entfallen.
 Neu in 0.14i: Mausrad / Bild auf, Bild ab blaettern auch in der Dateiauswahl.
 Neu in 0.14h: Dateiauswahl - Klick markiert, Doppelklick oeffnet.
 Neu in 0.14g: auch der Seitenspeicher (64 KB) ist zwischen den Aktionen

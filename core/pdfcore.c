@@ -34,14 +34,22 @@ pi16 p_contains(const pu8 PFAR *a, pu16 alen, const char PFAR *b)
 }
 
 /* 16.16 multiply without 64-bit arithmetic */
+/* 16 x 16 -> 32 bit product: one MUL on the 8086 (a C product of two
+ * 32-bit values calls __U4M, three MULs) */
+#ifdef __WATCOMC__
+pu32 mul16(pu16 a, pu16 b);
+#pragma aux mul16 = "mul dx" parm [ax] [dx] value [dx ax] modify exact [ax dx];
+#else
+#define mul16(a, b) ((pu32)(pu16)(a) * (pu16)(b))
+#endif
+
 fx fx_mul(fx a, fx b)
 {
-    pi16 neg = 0; pu32 ua, ub, ah, al, bh, bl, r;
+    pi16 neg = 0; pu16 ah, al, bh, bl; pu32 r;
     if (a < 0) { a = -a; neg ^= 1; }
     if (b < 0) { b = -b; neg ^= 1; }
-    ua = (pu32)a; ub = (pu32)b;
-    ah = ua >> 16; al = ua & 0xFFFFUL; bh = ub >> 16; bl = ub & 0xFFFFUL;
-    r = ((ah * bh) << 16) + ah * bl + al * bh + ((al * bl) >> 16);
+    ah = (pu16)((pu32)a >> 16); al = (pu16)a; bh = (pu16)((pu32)b >> 16); bl = (pu16)b;
+    r = (mul16(ah, bh) << 16) + mul16(ah, bl) + mul16(al, bh) + (mul16(al, bl) >> 16);
     return neg ? -(fx)r : (fx)r;
 }
 

@@ -3378,7 +3378,7 @@ paint_text:
 ; text pages: size byte, text, NUL ... 0   (GEOS charset: 0x9F u, 0x8A a, 0x85 O, 0x9A o umlaut)
 t_info:
  db 18,'PDF Betrachter',0
- db 12,'Version 0.15 f',0x9f,'r GeoWorks Ensemble 1.2',0
+ db 12,'Version 0.16 f',0x9f,'r GeoWorks Ensemble 1.2',0
  db 10,' ',0
  db 11,'Zeigt PDF-Dateien (PDF 1.0 bis 1.7) mit Text, Linien,',0
  db 11,'Fl',0x8a,'chen, Kurven und Bildern (auch JPEG und Transparenz).',0

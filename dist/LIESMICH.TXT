@@ -1,4 +1,4 @@
-PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.15
+PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.16
 
 Installation (GeoWorks vorher sauber beenden):
   PDFCORE.GEO  ->  GEOWORKS\SYSTEM
@@ -39,6 +39,8 @@ PDF-Dateien per Doppelklick im GeoManager oeffnen:
   startet. PDFVIEW.GEO muss in WORLD liegen. Danach GeoWorks neu
   starten. Der PDF-Betrachter sollte vorher geschlossen sein.
 
+Neu in 0.16: Textseiten werden deutlich schneller aufgebaut (weniger
+  Rechenarbeit je Zeichen und schnellere Festkomma-Multiplikation).
 Neu in 0.15: Eingebettete Schriften des PDF-Druckertreibers (z.B.
   FetteFraktur, Callalily) erscheinen in ihrer eigenen Form statt in einer
   Ersatzschrift; Umlaute und Zeichen ab 80h stimmen, das Zeichen DBh

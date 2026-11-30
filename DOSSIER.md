@@ -1,6 +1,6 @@
 # Dossier: PDF-Betrachter für GeoWorks Ensemble 1.2
 
-Stand: 30. November 2026, Version 0.15
+Stand: 30. November 2026, Version 0.16
 
 ## 1. Worum es geht
 
@@ -318,13 +318,14 @@ python3 tools/dl2png.py out/x-0.dl out/x.png
 | 0.13 | Hilfe im Stil der GeoWorks-Hilfefenster (Titel, Textseite, Bildlaufleiste, Knöpfe) |
 | 0.14 | Text kopieren (Bearbeiten / Text der Seite), weniger gesperrter Speicher, Dateiname in der Statuszeile, Doppelklick in der Dateiauswahl, Mausrad |
 | 0.15 | Große Type3-Schriften des PDF-Druckertreibers (z. B. FetteFraktur) werden gefunden und gezeichnet, Umlaute und Zeichen ab 80h richtig, Währungszeichen DBh; Hilfe als echtes Hilfefenster wie in GeoZeit |
+| 0.16 | Schnelleres Blättern bei Textseiten: Textmatrix einmal je Zeichenkette statt je Zeichen, keine Division je Zeichen, Festkomma-Multiplikation mit 4 statt 12 MUL-Befehlen |
 
 Die vollständige Liste steht in `dist/LIESMICH.TXT`.
 
 ## 8. Grenzen und offene Punkte
 
 - **Bibliotheksgröße:** Der Code der Bibliothek ist am 64-KB-Limit
-  eines Segments: Seit 0.15 belegt er 65 343 Byte, es sind keine 200 Byte
+  eines Segments: Seit 0.16 belegt er 65 461 Byte, es sind keine 100 Byte
   mehr frei. Für weitere Funktionen muss sie in
   zwei Code-Ressourcen aufgeteilt werden.
 - **Nicht unterstützt:**

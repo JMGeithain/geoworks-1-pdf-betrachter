@@ -1061,7 +1061,8 @@ static void show_glyph(PdfDoc PFAR *d, pu8 ch, pu16 w, pu8 isspace, fx PFAR *trm
     pu16 qsize;
     if (g->font >= 0) { fontid = d->fonts[g->font].gfont; style = d->fonts[g->font].style; }
     if (g->tr == 1) col = g->strokec;
-    xform(trm, 0, g->ts, &ox, &oy);
+    ox = trm[4]; oy = trm[5];                /* = xform(trm, 0, rise) */
+    if (g->ts) { ox += fx_mul(trm[2], g->ts); oy += fx_mul(trm[3], g->ts); }
     size = fx_mul(g->fs, mat_scale(trm));
     qsize = (pu16)(size >> 14);
     if (isspace || ch == 0) run_flush(d);
@@ -1086,17 +1087,16 @@ static void show_glyph(PdfDoc PFAR *d, pu8 ch, pu16 w, pu8 isspace, fx PFAR *trm
         }
         d->run[d->nrun++] = ch;
     } else run_flush(d);
-    /* advance text matrix */
-    adv = fx_mul(fx_div(FX(w), FX(1000)), g->fs) + g->tc + (isspace ? g->tw : 0);
+    /* advance text matrix: w / 1000 em (w * 65536 / 1000 = w * 16777 / 256,
+     * no division per glyph); trm = tm x ctm moves along by tx * trm[0..1] */
+    adv = fx_mul((fx)(((pu32)w * 16777UL) >> 8), g->fs) + g->tc + (isspace ? g->tw : 0);
     tx = fx_mul(adv, g->th);
     d->tm[4] += fx_mul(tx, d->tm[0]);
     d->tm[5] += fx_mul(tx, d->tm[1]);
-    if (!isspace && ch) {
-        fx ax, ay, t2[6];
-        mat_mul(t2, d->tm, GS(d)->ctm);
-        xform(t2, 0, g->ts, &ax, &ay);
-        d->lastx = ax; d->lasty = ay;
-    }
+    ox -= trm[4]; oy -= trm[5];              /* rise offset */
+    trm[4] += fx_mul(tx, trm[0]);
+    trm[5] += fx_mul(tx, trm[1]);
+    if (!isspace && ch) { d->lastx = trm[4] + ox; d->lasty = trm[5] + oy; }
 }
 
 /* Draw Type3 glyphs as outlines when they are large enough or not upright;
@@ -1184,10 +1184,10 @@ static void show_string(PdfDoc PFAR *d, const pu8 PFAR *s, pu16 len)
     GState PFAR *g = GS(d);
     Font PFAR *f = g->font >= 0 ? &d->fonts[g->font] : 0;
     pu16 i = 0;
+    fx trm[6];
+    mat_mul(trm, d->tm, g->ctm);         /* once per string, show_glyph moves it */
     while (i < len) {
         pu8 ch; pu16 w, code; pu8 sp = 0;
-        fx trm[6];
-        mat_mul(trm, d->tm, g->ctm);
         if (f && f->twobyte) {
             pi16 e;
             code = (pu16)(s[i] << 8);

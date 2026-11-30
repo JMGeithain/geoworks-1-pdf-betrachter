@@ -701,23 +701,32 @@ static void simple_tables(PdfDoc PFAR *d, Font PFAR *f, const pu16 PFAR *enc, pu
 
 /* Type3: code -> glyph procedure (object number) via /Encoding /Differences
  * and /CharProcs; widths rescaled to 1/1000 em. */
-static void load_type3(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pu16 encd)
+/* glyph units per em from /FontMatrix; 0 if the matrix is not plain scaling */
+static pu16 t3_upm(PdfDoc PFAR *d, pu16 fd)
 {
-    pu16 cp = dict_getr(d, fd, "CharProcs"), dif, e, i;
     pu16 fm = dict_getr(d, fd, "FontMatrix");
     fx m0 = node_fx(d, resolve(d, arr_at(d, fm, 0)), 0), m1, m2;
     pu16 upm = 1000;
-    pi16 code = 0;
-    if (cp == NIL || NODE(d, cp)->type != N_DICT || encd == NIL) return;
     m1 = node_fx(d, resolve(d, arr_at(d, fm, 1)), 0);
     m2 = node_fx(d, resolve(d, arr_at(d, fm, 2)), 0);
-    if (m0 <= 0 || m1 != 0 || m2 != 0) return;          /* only plain scaling */
+    if (m0 <= 0 || m1 != 0 || m2 != 0) return 0;         /* only plain scaling */
     if (m0 < FXONE) {
         pu32 u = (pu32)(0xFFFFFFFFUL / (pu32)m0) >> 16;  /* about 1/m0 */
         upm = (pu16)u;
         if (u > 980 && u < 1020) upm = 1000;             /* 0.001 is not exact in 16.16 */
         else if (u > 2000 && u < 2100) upm = 2048;
     }
+    return upm;
+}
+
+static void load_type3(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pu16 encd)
+{
+    pu16 cp = dict_getr(d, fd, "CharProcs"), dif, e, i;
+    pu16 upm;
+    pi16 code = 0;
+    if (cp == NIL || NODE(d, cp)->type != N_DICT || encd == NIL) return;
+    upm = t3_upm(d, fd);
+    if (!upm) return;
     dif = dict_getr(d, encd, "Differences");
     if (dif == NIL || NODE(d, dif)->type != N_ARR) return;
     f->t3 = (pu16 PFAR *)fp_alloc(d, 512);
@@ -752,7 +761,112 @@ static void load_type3(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pu16 encd)
         for (i = 0; i < 256; i++) f->w4[i] = (pu8)(((pu32)f->w4[i] * 1000U) / upm);
 }
 
-static void load_font(PdfDoc PFAR *d, const pu8 PFAR *res, pu16 reslen, pu16 fd)
+
+/* ---- Type3 fonts too big for the arena -------------------------------
+ * The GeoWorks PDF driver writes ~220 glyphs per Type3 font; the parsed
+ * /CharProcs, /Encoding and /Widths would not fit into the 8 KB arena.
+ * load_obj then runs in "lean" mode (these three keys are skipped) and the
+ * values are read token by token straight from the file here. */
+static pu16 name_hash(const pu8 PFAR *s, pu16 n);
+
+/* glyph name hash for matching /Differences with /CharProcs; never 0 */
+static pu16 t3_hash(const pu8 PFAR *s, pu16 n)
+{
+    pu16 h = name_hash(s, n);
+    return h ? h : 1;
+}
+
+/* d->tok holds the start of a dictionary: walk it (one level) up to key,
+ * then read the first token of its value into d->tok, following one
+ * indirect reference. Returns 0 if found. */
+static pi16 scan_subkey(PdfDoc PFAR *d, const char PFAR *key)
+{
+    Tok PFAR *t = &d->tok;
+    if (t->type != T_DBEG) return -1;
+    for (;;) {
+        lex(&d->lk, t);
+        if (t->type == T_DEND || t->type == T_EOF || t->type == T_ERR) return -1;
+        if (t->type != T_NAME) continue;
+        if (p_streq(t->s, t->len, key)) break;
+        lex(&d->lk, t);
+        skip_value(&d->lk, t);
+    }
+    lex(&d->lk, t);
+    if (t->type == T_NUM && t->isint && t->ival > 0) {
+        pi32 ref = t->ival;
+        if (is_ref_ahead(&d->lk)) {
+            if (obj_seek(d, ref)) return -1;
+            lex(&d->lk, t);
+        }
+    }
+    return 0;
+}
+
+/* the same for the top-level dictionary of object num */
+static pi16 scan_key(PdfDoc PFAR *d, pi32 num, const char PFAR *key)
+{
+    if (obj_seek(d, num)) return -1;
+    lex(&d->lk, &d->tok);
+    return scan_subkey(d, key);
+}
+
+static void load_type3_lean(PdfDoc PFAR *d, Font PFAR *f, pu16 fd, pi32 num)
+{
+    Tok PFAR *t = &d->tok;
+    pu16 PFAR *hash = d->scratch;          /* code -> glyph name hash */
+    pu16 upm = t3_upm(d, fd), i;
+    pi16 code = 0;
+    if (!upm || !f->map || !f->w4) return;
+    f->t3 = (pu16 PFAR *)fp_alloc(d, 512);
+    if (!f->t3) return;
+    for (i = 0; i < 256; i++) { f->t3[i] = 0; hash[i] = 0; }
+    f->t3upm = upm;
+    /* /Encoding << /Differences [...] >> (the driver writes no BaseEncoding) */
+    if (scan_key(d, num, "Encoding") == 0 && scan_subkey(d, "Differences") == 0 && t->type == T_ABEG)
+        for (;;) {
+            lex(&d->lk, t);
+            if (t->type == T_AEND || t->type == T_EOF || t->type == T_ERR) break;
+            if (t->type == T_NUM) { code = (pi16)t->ival; continue; }
+            if (t->type != T_NAME) continue;
+            if (code >= 0 && code < 256) {
+                hash[code] = t3_hash(t->s, t->len);
+                f->map[code] = uni_geos(glyph_uni(t->s, t->len));
+            }
+            code++;
+        }
+    /* /Widths, starting at /FirstChar (plain numbers, as the driver writes) */
+    if (scan_key(d, num, "FirstChar") == 0 && t->type == T_NUM) code = (pi16)t->ival;
+    else code = 0;
+    if (scan_key(d, num, "Widths") == 0 && t->type == T_ABEG)
+        for (;;) {
+            pi32 w;
+            lex(&d->lk, t);
+            if (t->type != T_NUM) break;
+            w = t->isint ? t->ival : (t->num >> 16);
+            if (w < 0) w = 0;
+            w = (w * 1000L) / upm;
+            if ((pu16)code < 256) f->w4[code] = (pu8)(w > 1018 ? 255 : (w + 2) >> 2);
+            code++;
+        }
+    /* /CharProcs << /name n 0 R ... >> */
+    if (scan_key(d, num, "CharProcs") == 0 && t->type == T_DBEG) {
+        for (;;) {
+            pu16 h;
+            lex(&d->lk, t);
+            if (t->type == T_DEND || t->type == T_EOF || t->type == T_ERR) break;
+            if (t->type != T_NAME) continue;
+            h = t3_hash(t->s, t->len);
+            lex(&d->lk, t);
+            if (t->type == T_NUM && t->isint && t->ival > 0 && t->ival < 65536L) {
+                pu16 obj = (pu16)t->ival;
+                if (is_ref_ahead(&d->lk))
+                    for (i = 0; i < 256; i++) if (hash[i] == h) f->t3[i] = obj;
+            } else skip_value(&d->lk, t);
+        }
+    }
+}
+
+static void load_font(PdfDoc PFAR *d, const pu8 PFAR *res, pu16 reslen, pu16 fd, pi32 leanobj)
 {
     Font PFAR *f;
     pu16 sub, base, desc, tu;
@@ -841,7 +955,10 @@ static void load_font(PdfDoc PFAR *d, const pu8 PFAR *res, pu16 reslen, pu16 fd)
                       widths, first, missing, symbol);
         if (!symbol) load_tounicode(d, f, dict_get(d, fd, "ToUnicode"));
         f->dw = 500;
-        if (node_is(d, sub, N_NAME, "Type3")) load_type3(d, f, fd, encd);
+        if (node_is(d, sub, N_NAME, "Type3")) {
+            if (leanobj > 0) load_type3_lean(d, f, fd, leanobj);
+            else load_type3(d, f, fd, encd);
+        }
     }
 done:
     f->gfont = fam == 0 ? PF_ROMAN : fam == 1 ? PF_SANS : PF_MONO;
@@ -899,7 +1016,20 @@ static void load_res(PdfDoc PFAR *d, pu16 res)
         Node PFAR *kn = NODE(d, k);
         pu16 v = kn->next, m2 = d->atop;
         if (v == NIL) break;
-        if (kn->type == N_NAME) load_font(d, d->arena + kn->child, kn->len, resolve(d, v));
+        if (kn->type == N_NAME) {
+            pu16 fd = resolve(d, v);
+            pi32 lean = 0;
+            if (fd == NIL && NODE(d, v)->type == N_REF) {
+                /* too big for the arena: load without the glyph tables
+                 * (load_font reads them for Type3 fonts) */
+                d->atop = m2;
+                lean = NODE(d, v)->val;
+                d->lean = 1;
+                fd = load_obj(d, lean);
+                d->lean = 0;
+            }
+            load_font(d, d->arena + NODE(d, k)->child, NODE(d, k)->len, fd, lean);
+        }
         d->atop = m2;
         k = NODE(d, v)->next;
     }
@@ -970,14 +1100,18 @@ static void show_glyph(PdfDoc PFAR *d, pu8 ch, pu16 w, pu8 isspace, fx PFAR *trm
 }
 
 /* Draw Type3 glyphs as outlines when they are large enough or not upright;
- * small upright ones stay GEOS text (keeps the display list small). */
+ * small upright ones too while there is room, the rest stays GEOS text
+ * (keeps the display list small). */
 static pi16 t3_wanted(PdfDoc PFAR *d, fx PFAR *trm)
 {
     GState PFAR *g = GS(d);
     fx ta = trm[0] < 0 ? -trm[0] : trm[0], tb = trm[1] < 0 ? -trm[1] : trm[1];
     fx size = fx_mul(g->fs, mat_scale(trm));
     if (tb > (ta >> 2)) return 1;
-    return size >= FX(14);
+    if (size >= FX(14)) return 1;
+    /* small glyphs too (embedded fonts like Fraktur have no GEOS twin),
+     * as long as the display list is less than half full */
+    return size >= FX(7) && d->dlpos < (d->dlsize >> 1);
 }
 
 /* Run a Type3 glyph procedure as a path in the text position. Only plain

@@ -43,7 +43,7 @@
 %define V_TMP     0xCC
 %define V_LSEG    0xD0      ; file list block segment / handle
 %define V_LHAN    0xD2
-%define V_MODE    0xD4      ; 0 = page, 1 = file list
+%define V_MODE    0xD4      ; 0 = page, 1 = file list, 2 = info
 %define V_DISK    0xD6      ; disk handle of the current directory
 %define V_LSEL    0xD8      ; selected list row
 %define V_LTOP    0xDA      ; first visible row
@@ -90,16 +90,7 @@
 %define L_PK      (L_XSEG+86)               ; printing: page counter
 %define L_PN      (L_XSEG+88)               ; pages to print
 %define L_EXTP    (L_XSEG+90)               ; NEXT far pointers for pdf_set_ext
-%define L_HLP     (L_XSEG+90+4*NEXT)       ; help page (help.inc)
-%define LH_TOP    (L_HLP+0)                 ; first line shown
-%define LH_N      (L_HLP+2)                 ; number of lines
-%define LH_ROWS   (L_HLP+4)                 ; lines on the page
-%define LH_BTN    (L_HLP+6)                 ; y of the buttons
-%define LH_BOT    (L_HLP+8)                 ; bottom of the text page
-%define LH_SBX    (L_HLP+10)                ; x of its scroll bar
-%define LH_T0     (L_HLP+12)                ; thumb top / bottom
-%define LH_T1     (L_HLP+14)
-%define L_SIZE    (L_HLP+16)
+%define L_SIZE    (L_XSEG+90+4*NEXT)
 %define PC_CHUNK  0x3c                      ; PrintControl chunk in resource 3 (postbuild.pl)
 %define MAX_PRINT 70                        ; pages per print job (70 * A4 < 64K points)
 %define XREF_SIZE 40000                     ; 10000 object entries (PDF 1.5 xref streams)
@@ -179,7 +170,6 @@ G1_METHOD 0x0c00, w_menu_open
 G1_METHOD 0x0c01, w_menu_close
 G1_METHOD 0x0c02, w_menu_print
 G1_METHOD 0x0c03, w_menu_info
-G1_METHOD 0x0c04, w_menu_help
 G1_METHOD 0x0c05, w_menu_copyall
 G1_METHOD 0x0259, w_print_docname
 
@@ -208,7 +198,6 @@ DLWRAP menu_open
 DLWRAP menu_close
 DLWRAP menu_print
 DLWRAP menu_info
-DLWRAP menu_help
 DLWRAP menu_copyall
 DLWRAP print_docname
 
@@ -454,12 +443,7 @@ paint:
  call paint_list
  jmp .bar
 .textpage:
- cmp word [V_MODE],3
- je .helppage
  call paint_text
- jmp .bar
-.helppage:
- call paint_help
  jmp .bar
 .pagemode:
  call clamp_scroll
@@ -1367,12 +1351,6 @@ kbd_char:
  je .pagekeys
  cmp word [V_MODE],1
  je .listkeys
- cmp word [V_MODE],3
- jne .infokey
- call help_key                    ; help: scroll keys, Esc / Enter close
- cmp word [V_MODE],3
- je .redraw
-.infokey:
  call leave_page                  ; info: any key returns
  jmp .redraw
 .listkeys:
@@ -2108,12 +2086,6 @@ mouse_select:
  je .pageclick
  cmp word [V_MODE],1
  je .listclick
- cmp word [V_MODE],3
- jne .infoclick
- call help_click                  ; help: buttons and scroll bar
- cmp word [V_MODE],3
- je .redraw
-.infoclick:
  call leave_page                  ; info: click returns
  jmp .redraw
 .listclick:
@@ -3327,17 +3299,9 @@ fit_zoom:
  mov ax,256
  ret
 
+; (the help is a real help window, built by icon/postbuild.pl)
 menu_info:
  mov ax,2
- jmp short show_text
-menu_help:
- cmp word [V_INIT],0
- je show_text.r
- push es
- mov es,[V_LSEG]
- mov word [es:LH_TOP],0
- pop es
- mov ax,3
 show_text:
  cmp word [V_INIT],0
  je .r
@@ -3346,7 +3310,7 @@ show_text:
 .r:
  retf
 
-; info/help page left: back to the document, else to the list
+; info page left: back to the document, else to the list
 leave_page:
  mov word [V_MODE],0
  cmp word [V_FILE],0
@@ -3355,7 +3319,7 @@ leave_page:
 .r:
  ret
 
-; info (mode 2) or help (mode 3) text page; DI = gstate
+; info text page (mode 2); DI = gstate
 paint_text:
  mov al,15
  call set_area
@@ -3414,7 +3378,7 @@ paint_text:
 ; text pages: size byte, text, NUL ... 0   (GEOS charset: 0x9F u, 0x8A a, 0x85 O, 0x9A o umlaut)
 t_info:
  db 18,'PDF Betrachter',0
- db 12,'Version 0.14i f',0x9f,'r GeoWorks Ensemble 1.2',0
+ db 12,'Version 0.15 f',0x9f,'r GeoWorks Ensemble 1.2',0
  db 10,' ',0
  db 11,'Zeigt PDF-Dateien (PDF 1.0 bis 1.7) mit Text, Linien,',0
  db 11,'Fl',0x8a,'chen, Kurven und Bildern (auch JPEG und Transparenz).',0
@@ -3424,7 +3388,6 @@ t_info:
  db 11,'Testdateien aus dem FreeGEOS-PDF-Betrachter von Jirka Kunze.',0
  db 0
 
-%include "help.inc"
 
 clamp_scroll:
  mov ax,[V_PW]

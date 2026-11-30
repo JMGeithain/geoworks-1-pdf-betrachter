@@ -8,6 +8,9 @@ cd "$(dirname "$0")"
 HERE=$(pwd)
 SDK=${SDK:-$HERE/../pcgeos-1-sdk-v2}
 export SDK
+# 0. Programm einmal vorab bauen: die Bibliothek uebernimmt daraus das
+#    Kernel-Protokoll (--kernel-reference build/pdfview/pdfview.geo)
+[ -f "$SDK/build/pdfview/pdfview.geo" ] || (cd "$SDK" && perl sdk.pl build --project "$HERE/app")
 # 1. Bibliothek: C-Quellen fuer Open Watcom aufbereiten (Tabellen/Strings ins
 #    Segment PDFTABS), bauen, auf DS-Zugriffe pruefen
 mkdir -p build
@@ -17,6 +20,8 @@ cp build/pdfcore_w.c core/pdfint.h core/pdfcore.h lib/
 "$SDK/.sdk-local/toolchains/watcom/binl64/wdis" "$SDK/build/pdfcore/00-pdfcore_w.obj" > build/pdfcore.asm
 sh tools/checkseg.sh build/pdfcore.asm
 # 2. Programm (NASM) bauen und Symbol/Menues/Druckobjekte einsetzen
+#    Hilfefenster: Text und Formatlaeufe (Chunks 0x5E/0x62 wie in icon/postbuild.pl)
+python3 tools/gen_helptext.py 5e 62
 (cd "$SDK" && perl sdk.pl build --project "$HERE/app")
 mkdir -p out/geo
 perl icon/postbuild.pl "$SDK/build/pdfview/pdfview.geo" out/geo/PDFVIEW.GEO icon 640 460

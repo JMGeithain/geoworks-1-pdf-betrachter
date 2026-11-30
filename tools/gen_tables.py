@@ -26,7 +26,7 @@ def geos(u):
         b=chr(u).encode('mac_roman')
         return b[0]
     except Exception: pass
-    fall={0x2212:ord('-'),0xA0:32,0x2010:ord('-'),0x2011:ord('-'),0x2002:32,0x2003:32,0x2009:32,0xAD:ord('-'),0x2032:ord("'"),0x2033:ord('"')}
+    fall={0x2212:ord('-'),0xA0:32,0x2010:ord('-'),0x2011:ord('-'),0x2002:32,0x2003:32,0x2009:32,0xAD:ord('-'),0x2032:ord("'"),0x2033:ord('"'),0xA4:0xDB}  # GEOS DBh = Waehrungszeichen (bzw. Euro)
     return fall.get(u,ord('?'))
 # widths for the standard fonts, indexed by StandardEncoding code (we index by glyph name ->unicode instead)
 fonts=['Helvetica','Helvetica-Bold','Times-Roman','Times-Bold','Times-Italic','Times-BoldItalic']

@@ -538,7 +538,7 @@ static pu16 node_str(PdfDoc PFAR *d, pu8 type, Tok PFAR *t)
 
 /* After an integer: does "<ws> gen <ws> R" follow? Consumes it if so.
  * Works on the buffer only, so it is fine for compressed streams too. */
-static pi16 is_ref_ahead(Src PFAR *s)
+pi16 is_ref_ahead(Src PFAR *s)
 {
     pu16 p, st;
     pu8 c;
@@ -556,6 +556,20 @@ static pi16 is_ref_ahead(Src PFAR *s)
     s->tpos += p - s->pos;
     s->pos = p;
     return 1;
+}
+
+/* Skip one object whose first token is in t (arrays/dicts balanced). */
+void skip_value(Src PFAR *s, Tok PFAR *t)
+{
+    pi16 depth = 0;
+    for (;;) {
+        if (t->type == T_ABEG || t->type == T_DBEG) depth++;
+        else if (t->type == T_AEND || t->type == T_DEND) depth--;
+        else if (t->type == T_EOF || t->type == T_ERR) return;
+        else if (t->type == T_NUM && t->isint && t->ival >= 0) is_ref_ahead(s);
+        if (depth <= 0) return;
+        lex(s, t);
+    }
 }
 
 /* Parse one object; first token already in d->tok. Handles "n g R". */
@@ -602,7 +616,19 @@ static pu16 parse_tokobj(PdfDoc PFAR *d, Src PFAR *s)
             last = c;
             lex(s, t);
             if (t->type == T_DEND) { c = new_node(d, N_NULL); NODE(d, last)->next = c; break; }
+            if (d->lean && d->ldepth == 0 &&
+                (p_streq(d->arena + NODE(d, last)->child, NODE(d, last)->len, "CharProcs") ||
+                 p_streq(d->arena + NODE(d, last)->child, NODE(d, last)->len, "Widths") ||
+                 p_streq(d->arena + NODE(d, last)->child, NODE(d, last)->len, "Encoding"))) {
+                skip_value(s, t);                     /* read later by scan */
+                c = new_node(d, N_NULL);
+                if (c == NIL) return NIL;
+                NODE(d, last)->next = c; last = c; NODE(d, o)->len++;
+                continue;
+            }
+            d->ldepth++;
             c = parse_tokobj(d, s);
+            d->ldepth--;
             if (c == NIL) return NIL;
             NODE(d, last)->next = c; last = c; NODE(d, o)->len++;
         }
@@ -669,22 +695,34 @@ static pi32 xref_lookup(PdfDoc PFAR *d, pi32 num)
  * Sets d->streamoff to stream data offset or -1. */
 static pu16 load_from_objstm(PdfDoc PFAR *d, pi32 stm, pu16 idx, pi32 num);
 
-pu16 load_obj(PdfDoc PFAR *d, pi32 num)
+/* Position d->lk just after "num g obj" (plain objects only). */
+pi16 obj_seek(PdfDoc PFAR *d, pi32 num)
 {
     pi32 off;
-    pu16 o; Tok PFAR *t = &d->tok;
-    d->streamoff = -1;
+    Tok PFAR *t = &d->tok;
     if (d->xtab && num >= 0 && num < (pi32)d->xcap && d->xtab[num] != XT_UNSET) {
         pu32 e = d->xtab[num];
-        if ((e >> 30) == 2) return load_from_objstm(d, (pi32)((e >> 12) & 0x3FFFFUL), (pu16)(e & 0xFFF), num);
-        if ((e >> 30) != 1) return NIL;
+        if ((e >> 30) != 1) return -1;
         off = (pi32)(e & 0x3FFFFFFFUL);
     } else off = xref_lookup(d, num);
-    if (off <= 0) return NIL;
+    if (off <= 0) return -1;
     src_seek(&d->lk, off);
-    lex(&d->lk, t); if (t->type != T_NUM) return NIL;
-    lex(&d->lk, t); if (t->type != T_NUM) return NIL;
-    lex(&d->lk, t); if (!KW(t, "obj")) return NIL;
+    lex(&d->lk, t); if (t->type != T_NUM) return -1;
+    lex(&d->lk, t); if (t->type != T_NUM) return -1;
+    lex(&d->lk, t); if (!KW(t, "obj")) return -1;
+    return 0;
+}
+
+pu16 load_obj(PdfDoc PFAR *d, pi32 num)
+{
+    pu16 o; Tok PFAR *t = &d->tok;
+    d->streamoff = -1;
+    d->ldepth = 0;
+    if (d->xtab && num >= 0 && num < (pi32)d->xcap && (d->xtab[num] >> 30) == 2 && d->xtab[num] != XT_UNSET) {
+        pu32 e = d->xtab[num];
+        return load_from_objstm(d, (pi32)((e >> 12) & 0x3FFFFUL), (pu16)(e & 0xFFF), num);
+    }
+    if (obj_seek(d, num)) return NIL;
     o = parse_obj(d, &d->lk);
     if (o == NIL) return NIL;
     if (NODE(d, o)->type == N_DICT) {

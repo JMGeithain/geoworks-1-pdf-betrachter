@@ -61,7 +61,11 @@ my ($hm,$hm_m,$hm_hints,$ht,$ht_m)=(0x42,0x44,0x46,0x48,0x4a);
 # button, the process tells them apart by the chunk ----
 my %T=(bar=>0xa4,st=>0xa6,st_t=>0xa8,st_h=>0xaa);
 my @tb=(['Erste',0xac],["Zur\x9fck",0xb0],['Weiter',0xb4],['Letzte',0xb8],['-',0xbc],['+',0xc0]);
-$chunks{$T{bar}}=[base(80,sibling=>[$view_h,SAME_BLOCK],child=>[$T{st},SAME_BLOCK]).pack('C',2),3];
+# hint 0x402B: children side by side (as the button group of the Viewer's
+# tool bar, WORLD\VIEWER.GEO resource 13; 0x402A = one below the other)
+$T{bar_h}=0xc4;
+$chunks{$T{bar}}=[base(80,sibling=>[$view_h,SAME_BLOCK],child=>[$T{st},SAME_BLOCK],hints=>$T{bar_h}).pack('C',2),3];
+$chunks{$T{bar_h}}=[pack('vv',0x402b,4),2];
 { my $t=base(86,sibling=>[$tb[0][1],SAME_BLOCK],hints=>$T{st_h})
     .pack('v',$T{st_t}).pack('H*','00000020000000001a01ffff0000').pack('v',0x0140).pack('H*','0100020f00000000000000');
   die "status text size\n" unless length($t)==57; $chunks{$T{st}}=[$t,7]; }
@@ -169,7 +173,7 @@ $chunks{$O{open_m}}=[moniker("\x85ffnen",0),2];
 $chunks{$O{open_h}}=[pack('vv',0x4003,4),2];
 $chunks{$O{cancel}}=[base(68,sibling=>[$O{bar}|1,SAME_BLOCK],moniker=>$O{cancel_m},accel=>0x0f1b,states=>0xc080).pack('vvv',0,0,0),7];
 $chunks{$O{cancel_m}}=[moniker('Abbruch',0xfe),2];
-my $count=(0xc2+2-0x20)/2; $count++ if $count%2;
+my $count=(0xc4+2-0x20)/2; $count++ if $count%2;
 $res[3]{data}=object_block(3,\%chunks,$count);
 my @menu_items=(@items,1,1);
 

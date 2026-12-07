@@ -152,6 +152,14 @@ class Geos:
                 self.canvas.paste(self.area, (x0, y0, x1, y1))
         elif o == 326:  # GrDrawBitmap, 24 bit uncompacted only
             wd, ht, comp, typ = struct.unpack('<HHBB', self.rd(ds, si, 6))
+            if (comp, typ) == (0, 0x11):   # 4 bit with mask, rows: mask, colour
+                mb = (wd + 7) // 8; cb = (wd + 1) // 2; o2 = si + 6
+                for y in range(ht):
+                    m = self.rd(ds, o2, mb); c = self.rd(ds, o2 + mb, cb); o2 += mb + cb
+                    for i in range(wd):
+                        if m[i >> 3] & (0x80 >> (i & 7)) and 0 <= ax + i < self.vw and 0 <= bx + y < self.vh:
+                            self.canvas.putpixel((ax + i, bx + y), EGA[(c[i >> 1] >> (0 if i & 1 else 4)) & 15])
+                self.cf(False); return
             if (comp, typ) != (0, 3) or ht != 1:
                 self.other_bitmaps = getattr(self, 'other_bitmaps', 0) + 1; self.cf(False); return
             px = self.rd(ds, si + 6, wd * 3)

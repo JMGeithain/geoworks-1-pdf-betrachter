@@ -24,6 +24,7 @@ sh tools/checkseg.sh build/pdfcore.asm
 python3 tools/gen_helptext.py 5e 62
 (cd "$SDK" && perl sdk.pl build --project "$HERE/app")
 mkdir -p out/geo
-perl icon/postbuild.pl "$SDK/build/pdfview/pdfview.geo" out/geo/PDFVIEW.GEO icon 640 460
+# INFO_W/INFO_H (letzte zwei Zahlen) muessen zu app/info.inc passen
+perl icon/postbuild.pl "$SDK/build/pdfview/pdfview.geo" out/geo/PDFVIEW.GEO icon 640 460 420 252
 cp "$SDK/build/pdfcore/pdfcore.geo" out/geo/PDFCORE.GEO
 ls -l out/geo

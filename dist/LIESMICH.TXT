@@ -1,4 +1,4 @@
-PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.16
+PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.17
 
 Installation (GeoWorks vorher sauber beenden):
   PDFCORE.GEO  ->  GEOWORKS\SYSTEM
@@ -8,7 +8,9 @@ Installation (GeoWorks vorher sauber beenden):
   BILDER.PDF   ->  GEOWORKS\DOCUMENT  (vier JPEG-Bilder, Farbe und Grau)
   BILDER2.PDF  ->  GEOWORKS\DOCUMENT  (JPEG und PNG mit Transparenz)
 
-Menue Datei: Oeffnen (Ordner und PDFs, zuerst DOCUMENT), Schliessen, Info, Hilfe.
+Menue Datei: Oeffnen (Ordner und PDFs, zuerst DOCUMENT), Schliessen,
+  Info ueber PDF-Betrachter. Menue Hilfe: Hilfe zum PDF-Betrachter.
+Info und Hilfe schliessen mit dem Knopf, mit ESC (Info auch mit Eingabe).
 In der Liste: Klick markiert, Doppelklick oder Eingabe oeffnet.
 [NAME] ist ein Ordner, [..] oder Ruecktaste = eine Ebene hoeher.
 
@@ -38,6 +40,11 @@ PDF-Dateien per Doppelklick im GeoManager oeffnen:
   Der erste Eintrag ist das Symbol, der zweite das Programm, das
   startet. PDFVIEW.GEO muss in WORLD liegen. Danach GeoWorks neu
   starten. Der PDF-Betrachter sollte vorher geschlossen sein.
+
+Neu in 0.17: "Info ueber PDF-Betrachter" ist ein eigenes Fenster in der
+  Bildschirmmitte wie in der BeispielApp: Name, Version, JME-Logo, was das
+  Programm kann, Copyright - jede Zeile zentriert. Schliessen mit OK,
+  Eingabe oder ESC. Das Hilfefenster schliesst jetzt auch mit ESC.
 
 Neu in 0.16: Textseiten werden deutlich schneller aufgebaut (weniger
   Rechenarbeit je Zeichen und schnellere Festkomma-Multiplikation).

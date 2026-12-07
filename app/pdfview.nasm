@@ -43,7 +43,7 @@
 %define V_TMP     0xCC
 %define V_LSEG    0xD0      ; file list block segment / handle
 %define V_LHAN    0xD2
-%define V_MODE    0xD4      ; 0 = page, 1 = file list, 2 = info
+%define V_MODE    0xD4      ; 0 = page, 1 = file list (2 = old info page, unused)
 %define V_DISK    0xD6      ; disk handle of the current directory
 %define V_LSEL    0xD8      ; selected list row
 %define V_LTOP    0xDA      ; first visible row
@@ -104,6 +104,8 @@
 ; ---- page text dialog (resource TX_RES, built by postbuild.pl) ----
 %define V_TXP     0xF2      ; page whose text the dialog holds + 1, 0 = none
 %define V_MBP     0xF4      ; BP of the last mouse press (0x40 = double click)
+%define V_INFO    0xF6      ; 1 = dialog "Info über PDF-Betrachter" open
+%define V_IWTAB   0xF8      ; width table of the current info font
 %define TX_RES    11        ; object block of the dialog "Text der Seite"
 %define TX_CHUNK  0x28      ; its GenText
 ; copy of AppLaunchBlock bytes 0x9F..0x17E (as built by GeoManager 1.2)
@@ -170,6 +172,7 @@ G1_METHOD 0x0c00, w_menu_open
 G1_METHOD 0x0c01, w_menu_close
 G1_METHOD 0x0c02, w_menu_print
 G1_METHOD 0x0c03, w_menu_info
+G1_METHOD 0x0c04, info_ok
 G1_METHOD 0x0c05, w_menu_copyall
 G1_METHOD 0x0259, w_print_docname
 
@@ -314,6 +317,10 @@ view_closed:
 ; drawing
 ; ======================================================================
 view_exposed:
+ call info_exposed                ; the view in the info dialog?
+ jnc .main
+ retf
+.main:
  mov [V_WIN],cx
  push cx
  cmp word [V_INIT],0
@@ -443,7 +450,6 @@ paint:
  call paint_list
  jmp .bar
 .textpage:
- call paint_text
  jmp .bar
 .pagemode:
  call clamp_scroll
@@ -1344,6 +1350,12 @@ col_regs:
 kbd_char:
  test dl,1                        ; CF_RELEASE: ignore key release
  jnz .pass
+ cmp word [V_INFO],1              ; info dialog open: ESC closes it
+ jne .noinfo
+ cmp cl,0x1b
+ jne .noinfo
+ jmp info_esc
+.noinfo:
  call clr_prdiag
  cmp word [V_INIT],0
  je .super
@@ -2027,6 +2039,8 @@ thumb:
 mouse_select:
  mov [V_MBP],bp                   ; ButtonInfo: 0x40 = double press
  cmp word [V_INIT],0
+ je .done
+ cmp word [V_INFO],1              ; clicks in the info dialog's view
  je .done
  call clr_prdiag
  mov es,[V_LSEG]                  ; document -> window coordinates
@@ -3299,16 +3313,9 @@ fit_zoom:
  mov ax,256
  ret
 
-; (the help is a real help window, built by icon/postbuild.pl)
-menu_info:
- mov ax,2
-show_text:
- cmp word [V_INIT],0
- je .r
- mov [V_MODE],ax
- call repaint
-.r:
- retf
+; (the help is a real help window, Info a real dialog: icon/postbuild.pl)
+%define D_INFO    0x76      ; GenSummons "Info über PDF-Betrachter"
+%include "info.inc"
 
 ; info page left: back to the document, else to the list
 leave_page:
@@ -3318,76 +3325,6 @@ leave_page:
  mov word [V_MODE],1
 .r:
  ret
-
-; info text page (mode 2); DI = gstate
-paint_text:
- mov al,15
- call set_area
- mov ax,8
- mov bx,VIEW_TOP+8
- mov cx,[V_VW]
- sub cx,8
- mov dx,[V_VH]
- sub dx,8
- call fill
- xor ax,ax
- call set_tcol
- mov si,t_info
- mov bx,VIEW_TOP+14
-.line:
- mov al,[cs:si]                   ; font size byte, 0 = end
- or al,al
- jz .done
- inc si
- xor ah,ah
- push bx
- push si
- push di
- mov dx,ax
- mov cx,0x1200
- xor ah,ah
- KCALL 366                        ; GrSetFont URW Sans
- pop di
- pop si
- pop bx
- push bx
- push si
- push ds
- push cs
- pop ds
- mov ax,20
- call text_ds
- pop ds
- pop si
- pop bx
- mov al,[cs:si-1]                 ; line height = size + 6
- xor ah,ah
- add bx,ax
- add bx,6
-.skip:
- cmp byte [cs:si],0
- je .nx
- inc si
- jmp .skip
-.nx:
- inc si
- jmp .line
-.done:
- ret
-
-; text pages: size byte, text, NUL ... 0   (GEOS charset: 0x9F u, 0x8A a, 0x85 O, 0x9A o umlaut)
-t_info:
- db 18,'PDF Betrachter',0
- db 12,'Version 0.16 f',0x9f,'r GeoWorks Ensemble 1.2',0
- db 10,' ',0
- db 11,'Zeigt PDF-Dateien (PDF 1.0 bis 1.7) mit Text, Linien,',0
- db 11,'Fl',0x8a,'chen, Kurven und Bildern (auch JPEG und Transparenz).',0
- db 11,'Mit 64K-/TrueColor-Treibern in Echtfarben, sonst 16 Farben.',0
- db 10,' ',0
- db 11,'Geschrieben mit dem pcgeos-1-sdk-v2 (NASM und Open Watcom).',0
- db 11,'Testdateien aus dem FreeGEOS-PDF-Betrachter von Jirka Kunze.',0
- db 0
-
 
 clamp_scroll:
  mov ax,[V_PW]

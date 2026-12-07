@@ -168,7 +168,7 @@ G1_METHOD 0x0057, w_view_closed
 G1_METHOD 0x0049, w_view_exposed
 G1_METHOD 0x007b, w_kbd_char
 G1_METHOD 0x00c3, w_mouse_select
-G1_METHOD 0x0c00, w_menu_open
+G1_METHOD 0x0c00, w_open_sel        ; file selector / its Öffnen button
 G1_METHOD 0x0c01, w_menu_close
 G1_METHOD 0x0c02, w_menu_print
 G1_METHOD 0x0c03, w_menu_info
@@ -197,7 +197,7 @@ DLWRAP view_closed
 DLWRAP view_exposed
 DLWRAP kbd_char
 DLWRAP mouse_select
-DLWRAP menu_open
+DLWRAP open_sel
 DLWRAP menu_close
 DLWRAP menu_print
 DLWRAP menu_info
@@ -447,8 +447,7 @@ paint:
  je .pagemode
  cmp word [V_MODE],1
  jne .textpage
- call paint_list
- jmp .bar
+ jmp .bar                         ; no document (hint in the status bar)
 .textpage:
  jmp .bar
 .pagemode:
@@ -700,7 +699,7 @@ put_num:
  ret
 
 s_page:  db 'Seite ',0
-s_lstat: db 'Dateiauswahl: Doppelklick oder Eingabe',0
+s_lstat: db 'Kein Dokument - Datei / ',0x85,'ffnen w',0x8a,'hlt ein PDF-Dokument',0
 s_istat: db 'Klick oder Taste: zur',0x9f,'ck',0
 s_of:    db '/',0
 s_zoom:  db '  Zoom ',0
@@ -1366,7 +1365,8 @@ kbd_char:
  call leave_page                  ; info: any key returns
  jmp .redraw
 .listkeys:
- ; ---- file list keys ----
+ ; ---- no document: the old file list is replaced by the dialog ----
+ jmp .super
  cmp cl,0x0d                      ; Enter
  je .lopen
  cmp cl,0x1b                      ; Esc: back to the document
@@ -2103,7 +2103,7 @@ mouse_select:
  call leave_page                  ; info: click returns
  jmp .redraw
 .listclick:
- ; file list: scroll bar moves the selection, click on a row opens it
+ jmp .done                        ; no document: nothing to click
  cmp cx,[V_VW]
  jl .lrow
  cmp word [V_NPDF],0
@@ -3018,14 +3018,6 @@ go_parent:
 ; ======================================================================
 ; menu "Datei" (GenTriggers send these messages to the process)
 ; ======================================================================
-menu_open:
- cmp word [V_INIT],0
- je .r
- call relist
- mov word [V_MODE],1
- call repaint
-.r:
- retf
 
 ; list the last folder again, or look for DOCUMENT the first time
 relist:
@@ -3052,8 +3044,7 @@ menu_close:
  mov word [V_NPAGES],0
  mov word [V_ERR],0
  call text_clear
- call relist
- mov word [V_MODE],1
+ mov word [V_MODE],1              ; no document
  call repaint
 .r:
  retf
@@ -3316,6 +3307,7 @@ fit_zoom:
 ; (the help is a real help window, Info a real dialog: icon/postbuild.pl)
 %define D_INFO    0x76      ; GenSummons "Info über PDF-Betrachter"
 %include "info.inc"
+%include "opendlg.inc"
 
 ; info page left: back to the document, else to the list
 leave_page:
@@ -3398,10 +3390,9 @@ startup:
  jc .list
  ret
 .list:
- ; list the PDF files in DOCUMENT
- call enum_docs
- jc .test
- mov word [V_MODE],1              ; show the file list
+ ; no document given: the open dialog
+ mov word [V_MODE],1              ; no document
+ call od_initiate
  ret
 .test:
  ; fallback: DOCUMENT\TEST.PDF, several ways, error codes kept for diagnosis

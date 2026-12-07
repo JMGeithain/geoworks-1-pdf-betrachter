@@ -1,0 +1,174 @@
+; ----------------------------------------------------------------------
+; "PDF-Dokument zum Öffnen wählen" - the standard GeoWorks file selector
+; (UI class 99, as in the open dialog of GeoWrite / the Viewer), built by
+; icon/postbuild.pl in the interface block:
+;   GenSummons OD_DLG
+;     GenGlyph "PDF-Dokument zum Öffnen wählen"
+;     GenFileSelector OD_FS (mask *.PDF, folders, DOS files)
+;     reply bar: "Öffnen" (default) and "Abbruch" (ESC)
+; Datei / Öffnen sends MSG_GEN_INTERACTION_INITIATE straight to the dialog.
+; The selector and the "Öffnen" button both send 0x0C00 to the process:
+;   - from the button: CX:DX = the button (block, chunk OD_OPEN), BP = 0
+;     -> ask the selector for the current entry (0x4200, CX = 0 -> BP
+;        flags) and "open" it (0x421A, CX = flags AND 0x7FF): a folder is
+;        entered, a file comes back as below
+;   - from the selector: BP = entry flags; 0x2000 = opened (double click or
+;     the button above), 0xC000 = not a file (folder, disk)
+;     -> 0x4202 path (104 bytes, BP = disk handle), 0x4206 file name
+;        (12 bytes), set the folder, open the file, dismiss the dialog
+; (messages read from the UI's GenFileSelector method table and from the
+; way the GeoWorks Viewer drives its selector)
+; ----------------------------------------------------------------------
+%define OD_DLG    0x88      ; GenSummons
+%define OD_FS     0x90      ; GenFileSelector
+%define OD_OPEN   0x9a      ; "Öffnen" button
+
+; BX:SI = object OD_* (SI given); BX = interface block
+od_obj:
+ push ax
+ mov bx,3
+ KCALL 150                        ; GeodeGetResourceHandle
+ pop ax
+ ret
+
+; message AX to the selector, call: CX DX BP arguments -> CX DX BP results
+od_fscall:
+ push si
+ push di
+ push bx
+ push ax
+ push cx
+ push dx
+ call od_obj
+ pop dx
+ pop cx
+ pop ax
+ mov si,OD_FS
+ mov di,0x8080                    ; call, fix up DS
+ KCALL 169
+ pop bx
+ pop di
+ pop si
+ ret
+
+; open the dialog (start without a document)
+od_initiate:
+ push bx
+ push si
+ push di
+ call od_obj
+ mov si,OD_DLG
+ mov ax,0x4197                    ; MSG_GEN_INTERACTION_INITIATE
+ xor di,di                        ; send
+ KCALL 169
+ pop di
+ pop si
+ pop bx
+ ret
+
+; method 0x0C00
+open_sel:
+ cmp word [V_INIT],0
+ je .r
+ push cx
+ push dx
+ call od_obj
+ pop dx
+ pop cx
+ cmp cx,bx                        ; from the "Öffnen" button?
+ jne .fromfs
+ cmp dx,OD_OPEN
+ jne .fromfs
+ xor cx,cx
+ mov ax,0x4200                    ; current entry -> BP flags
+ call od_fscall
+ mov cx,bp
+ and ch,0x07
+ mov ax,0x421a                    ; open it (folder: enter; file: back here)
+ call od_fscall
+.r:
+ retf
+.fromfs:
+ test bp,0x2000                   ; opened?
+ jz .r
+ test bp,0xc000                   ; folder or disk: the selector goes there
+ jnz .r
+ ; folder: L_DIR, disk handle
+ mov ax,0x4202
+ mov cx,[V_LSEG]
+ mov dx,L_DIR
+ call od_fscall
+ mov [V_DISK],bp
+ mov es,[V_LSEG]
+ mov byte [es:L_DIR+104],0
+ mov byte [es:L_DIRSET],1
+ ; file name (12 bytes) behind it in L_FULL
+ sub sp,16
+ mov ax,0x4206
+ mov cx,ss
+ mov dx,sp
+ call od_fscall
+ mov si,sp
+ mov byte [ss:si+12],0
+ mov es,[V_LSEG]
+ mov di,L_FULL
+ push ds
+ push es
+ pop ds
+ mov si,L_DIR
+ call cat_str
+ pop ds
+ cmp di,L_FULL
+ je .nb
+ cmp byte [es:di-1],'\'
+ je .nb
+ mov al,'\'
+ stosb
+.nb:
+ mov si,sp
+.cn:
+ mov al,[ss:si]
+ or al,al
+ jz .ce
+ stosb
+ inc si
+ jmp .cn
+.ce:
+ mov byte [es:di],0
+ add sp,16
+ ; current folder = the selector's disk and folder
+ push ds
+ mov bx,[V_DISK]
+ mov ds,[V_LSEG]
+ mov dx,L_DIR
+ KCALL 51                         ; FileSetCurrentPath BX, DS:DX
+ pop ds
+ ; close the previous document, open the new one
+ mov bx,[V_FILE]
+ or bx,bx
+ jz .open
+ mov al,0
+ KCALL 54                         ; FileClose
+ mov word [V_FILE],0
+.open:
+ mov es,[V_LSEG]
+ call try_open                    ; ES:L_FULL -> AX handle
+ jc .err
+ push ax
+ call od_obj                      ; close the dialog
+ mov si,OD_DLG
+ mov ax,0x419b                    ; dismiss (as the Viewer after opening)
+ xor di,di
+ KCALL 169
+ pop ax
+ mov word [V_MODE],0
+ call open_doc
+ call repaint
+ retf
+.err:
+ mov word [V_MODE],0
+ mov word [V_NPAGES],0
+ mov ax,-1
+ call set_error
+ call repaint
+ retf

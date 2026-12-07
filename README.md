@@ -1,4 +1,4 @@
-# PDF-Betrachter für GeoWorks Ensemble 1.2 – Version 1.0
+# PDF-Betrachter für GeoWorks Ensemble 1.2 – Version 1.1
 
 Ein PDF-Betrachter für das deutsche GeoWorks Ensemble 1.2 (Kernel 1.28):
 Text, Vektorgrafik, Bilder (auch JPEG und Transparenz), PDF 1.0–1.7,

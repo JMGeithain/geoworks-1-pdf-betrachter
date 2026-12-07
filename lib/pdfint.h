@@ -128,6 +128,8 @@ typedef struct Font {
     pu16 nent;
     pu16 PFAR *t3;               /* Type3: glyph procedure object per code */
     pu16 t3upm;                  /* Type3: glyph units per em (1/FontMatrix) */
+    pi32 PFAR *t3off;            /* Type3: stream offset per code, 0 = unknown;
+                                  * then 256 lengths (pu16), from the pool */
 } Font;
 
 /* ---------------- graphics ---------------- */
@@ -173,6 +175,7 @@ struct PdfDoc {
     pu8 ilut[768];               /* indexed image palette                */
     pu8 PFAR *gbuf;              /* GBUF_SIZE: Type3 glyph source        */
     pu8 PFAR *bm; pi16 bmx, bmy; pu16 bmrow;   /* fill into a DL bitmap */
+    pu8 bmfirst;                 /* Type3 glyph: try the bitmap first    */
     Src lk;                      /* lookup source                        */
     Tok tok;
     pi32 streamoff;              /* data offset of last loaded stream    */

@@ -206,7 +206,7 @@ t_infolines:
  db 'PDF Viewer',0
  db 12
  dw 34
- db 'Version 1.0 for GeoWorks Ensemble 1.*',0
+ db 'Version 1.1 for GeoWorks Ensemble 1.*',0
  db 10
  dw 136
  db 'Shows PDF files (PDF 1.0 to 1.7) with text, lines,',0
@@ -235,7 +235,7 @@ t_infolines:
  db 'PDF-Betrachter',0
  db 12
  dw 34
- db 'Version 1.0 f',0x9f,'r GeoWorks Ensemble 1.*',0
+ db 'Version 1.1 f',0x9f,'r GeoWorks Ensemble 1.*',0
  db 10
  dw 136
  db 'Zeigt PDF-Dateien (PDF 1.0 bis 1.7) mit Text, Linien,',0

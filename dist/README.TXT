@@ -1,4 +1,4 @@
-PDF Viewer for GeoWorks Ensemble 1.* - Version 1.0 (English edition)
+PDF Viewer for GeoWorks Ensemble 1.* - Version 1.1 (English edition)
 
 Installation (exit GeoWorks properly first):
   PDFCORE.GEO   ->  GEOWORKS\SYSTEM

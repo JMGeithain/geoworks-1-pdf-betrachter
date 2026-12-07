@@ -22,8 +22,8 @@ static const char TABSEG KS[] =
   "m\000Font\000Indexed\000I\000ICCBased\000CalRGB\000Lab\000CalGray\000Separation\000Devi"
   "ceGray\000G\000DeviceRGB\000RGB\000DeviceCMYK\000CMYK\000Width\000H\000Height\000BPC\000Bi"
   "tsPerComponent\000IM\000ImageMask\000CS\000ColorSpace\000D\000Decode\000DP\000F\000Matr"
-  "ix\000SMask\000Mask\000q\000Q\000cm\000c\000w\000m\000l\000v\000y\000h\000re\000rg\000RG\000g\000k\000K\000s\000sc\000scn\000S"
-  "\000SC\000SCN\000B\000B*\000BT\000BI\000b\000b*\000n\000ET\000Do\000T*\000Contents\000";
+  "ix\000SMask\000Mask\000q\000Q\000rg\000RG\000g\000k\000K\000sc\000scn\000SC\000SCN\000BT\000BI\000ET\000Do\000T*\000C"
+  "ontents\000";
 
 /* ---- pdfcore.c ---- */
 /* SPDX-License-Identifier: MIT
@@ -77,7 +77,11 @@ fx fx_mul(fx a, fx b)
     if (a < 0) { a = -a; neg ^= 1; }
     if (b < 0) { b = -b; neg ^= 1; }
     ah = (pu16)((pu32)a >> 16); al = (pu16)a; bh = (pu16)((pu32)b >> 16); bl = (pu16)b;
-    r = (mul16(ah, bh) << 16) + mul16(ah, bl) + mul16(al, bh) + (mul16(al, bl) >> 16);
+    /* skip zero halves: integers (al/bl = 0) and zero matrix entries are
+     * common, and every MUL costs ~120 cycles on the 8086 */
+    r = 0;
+    if (ah) { if (bh) r = mul16(ah, bh) << 16; if (bl) r += mul16(ah, bl); }
+    if (al) { if (bh) r += mul16(al, bh); if (bl) r += mul16(al, bl) >> 16; }
     return neg ? -(fx)r : (fx)r;
 }
 
@@ -428,7 +432,8 @@ pi16 lex(Src PFAR *s, Tok PFAR *t)
     pi16 c, h;
     t->len = 0; t->isint = 0; t->num = 0; t->ival = 0;
     for (;;) {
-        c = src_get(s);
+        if (s->pos < s->len) { c = s->buf[s->pos++]; s->tpos++; }   /* src_get inline */
+        else c = src_get(s);
         if (c < 0) { t->type = T_EOF; return T_EOF; }
         if (IS_WS(c)) continue;
         if (c == '%') { while (c >= 0 && c != '\n' && c != '\r') c = src_get(s); continue; }
@@ -506,14 +511,21 @@ pi16 lex(Src PFAR *s, Tok PFAR *t)
         else if (c == '.') frac = 1;
         else if (c != '+') { ip = c - '0'; any = 1; }
         for (;;) {
-            c = src_peek(s);
+            c = s->pos < s->len ? s->buf[s->pos] : src_peek(s);   /* src_peek inline */
+            if (c < 0) break;
+            s->pos++; s->tpos++;                    /* = src_get after a peek */
             if (c >= '0' && c <= '9') {
-                src_get(s); any = 1;
-                if (!frac) { if (ip < 100000000L) ip = ip * 10 + (c - '0'); }
-                else if (div < 100000UL) { fp = fp * 10 + (pu32)(c - '0'); div *= 10; }
-            } else if (c == '.' && !frac) { src_get(s); frac = 1; }
-            else if (c == '-' ) { src_get(s); }        /* tolerate 0.0-1 junk */
-            else break;
+                any = 1;
+                c -= '0';
+                /* 16-bit steps while small: 32-bit multiplies are slow on 8086 */
+                if (!frac) {
+                    if (ip < 6553) ip = (pu16)((pu16)ip * 10U + (pu16)c);
+                    else if (ip < 100000000L) ip = ip * 10 + c;
+                } else if (div < 10000UL) { fp = (pu16)((pu16)fp * 10U + (pu16)c); div = (pu16)((pu16)div * 10U); }
+                else if (div < 100000UL) { fp = fp * 10 + (pu32)c; div *= 10; }
+            } else if (c == '.' && !frac) frac = 1;
+            else if (c == '-' ) ;                   /* tolerate 0.0-1 junk */
+            else { s->pos--; s->tpos--; break; }
         }
         (void)any;
         t->isint = !frac;
@@ -528,9 +540,10 @@ pi16 lex(Src PFAR *s, Tok PFAR *t)
     /* keyword */
     tok_put(t, c);
     for (;;) {
-        c = src_peek(s);
+        c = s->pos < s->len ? s->buf[s->pos] : src_peek(s);
         if (c < 0 || IS_WS(c) || IS_DEL(c)) break;
-        tok_put(t, src_get(s));
+        s->pos++; s->tpos++;
+        tok_put(t, c);
     }
     t->s[t->len] = 0;
     return t->type = T_KW;
@@ -1112,10 +1125,10 @@ pi16 PAPI pdf_open(pu16 file, pi32 sz, PdfReadFn rd, pu8 PFAR *work, pu16 worksi
     d->win = p; p += WIN_SIZE;
     d->arena = p; p += ARENA_SIZE;
     d->fpool = p; p += FPOOL_SIZE;
+    d->gbuf = p; p += GBUF_SIZE;       /* gbuf + lkbuf: one buffer for glyphs */
     d->lkbuf = p; p += LKBUF_SIZE;
     d->rawbuf = p; p += RAWBUF_SIZE;
-    d->cbuf = p; p += CBUF_SIZE;
-    d->gbuf = p;
+    d->cbuf = p;
     d->file = file; d->rd = rd;
     if (xref && xrefsize >= 64) {
         pu16 i;
@@ -1645,8 +1658,17 @@ static void row_spans(PdfDoc PFAR *d, pu8 col, pi16 y, pi16 PFAR *cx0, pi16 PFAR
 }
 
 #define MAXX 48
-static void fill_poly1(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *subend,
+static pi16 fill_poly1(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *subend,
                        pi16 nsub, pu8 evenodd, pu8 col);
+
+/* a * b / c with a 32-bit product; |a| <= |c| keeps the quotient in 16
+ * bits. One IMUL and one IDIV on the 8086. */
+#ifdef __WATCOMC__
+pi16 muldiv16(pi16 a, pi16 b, pi16 c);
+#pragma aux muldiv16 = "imul dx" "idiv bx" parm [ax] [dx] [bx] value [ax] modify exact [ax dx];
+#else
+#define muldiv16(a, b, c) ((pi16)((pi32)(a) * (b) / (c)))
+#endif
 
 /* PackBits one row to out, returns bytes written */
 static pu16 packbits(const pu8 PFAR *in, pu16 n, pu8 PFAR *out)
@@ -1678,9 +1700,14 @@ static void fill_poly(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *s
     pi16 npts = nsub ? subend[nsub - 1] : 0, i, x0 = 32767, x1 = -32767, y0 = 32767, y1 = -32767;
     pu8 PFAR *out;
     if (d->trunc) return;
-    fill_poly1(d, px, py, subend, nsub, evenodd, col);
-    used = d->dlpos - start;
-    if (used < 40 || d->trunc) return;
+    /* glyphs: a packed bitmap is nearly always smaller than the rectangles,
+     * so skip the rectangle pass (the scan conversion runs only once) */
+    used = 0xFFFFU;
+    if (!d->bmfirst) {
+        fill_poly1(d, px, py, subend, nsub, evenodd, col);
+        used = d->dlpos - start;
+        if (used < 40 || d->trunc) return;
+    }
     for (i = 0; i < npts; i++) {
         if (px[i] < x0) x0 = px[i];
         if (px[i] > x1) x1 = px[i];
@@ -1692,15 +1719,15 @@ static void fill_poly(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *s
     if (y0 < 0) y0 = 0;
     if (x1 > d->devw) x1 = d->devw;
     if (y1 > d->devh) y1 = d->devh;
-    if (x1 <= x0 || y1 <= y0) return;
+    if (x1 <= x0 || y1 <= y0) goto rects;
     rowb = (pu16)((x1 - x0 + 7) >> 3); h = (pu16)(y1 - y0);
-    if ((pu32)rowb * h > 16000UL) return;
+    if ((pu32)rowb * h > 16000UL) goto rects;
     raw = rowb * h; worst = raw + raw / 64 + h + 16;
-    if ((pu32)d->dlpos + worst + raw + 16 > d->dlsize) return;
+    if ((pu32)d->dlpos + worst + raw + 16 > d->dlsize) goto rects;
     /* raw bits at the end of the DL buffer, packed rows after the rectangles */
     d->bm = d->dl + d->dlsize - raw; d->bmx = x0; d->bmy = y0; d->bmrow = rowb;
     p_memset(d->bm, 0, raw);
-    fill_poly1(d, px, py, subend, nsub, evenodd, col);
+    if (!fill_poly1(d, px, py, subend, nsub, evenodd, col) && used == 0xFFFFU) { d->bm = 0; goto rects; }
     out = d->dl + d->dlpos + 14;
     for (r = 0, o = 0; r < h; r++) o += packbits(d->bm + r * rowb, rowb, out + o);
     d->bm = 0;
@@ -1714,16 +1741,19 @@ static void fill_poly(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *s
     dl_b(d, DL_BITMAP); dl_b(d, col); dl_w(d, x0); dl_w(d, y0); dl_w(d, (pi16)(o + 6));
     dl_w(d, x1 - x0); dl_w(d, (pi16)h); dl_b(d, 1); dl_b(d, 0);
     d->dlpos += o;
+    return;
+rects:
+    if (used == 0xFFFFU) fill_poly1(d, px, py, subend, nsub, evenodd, col);
 }
 
-static void fill_poly1(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *subend,
+static pi16 fill_poly1(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *subend,
                        pi16 nsub, pu8 evenodd, pu8 col)
 {
     pi16 ymin = 32767, ymax = -32767, xmin = 32767, xmax = -32767, i, s, r, r0, r1, hit = 0;
     pi16 PFAR *xs = d->xs;
     {
     pi16 npts = nsub ? subend[nsub - 1] : 0;
-    if (npts < 2) return;
+    if (npts < 2) return 0;
     for (i = 0; i < npts; i++) {
         if (py[i] < ymin) ymin = py[i];
         if (py[i] > ymax) ymax = py[i];
@@ -1733,7 +1763,7 @@ static void fill_poly1(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *
     r0 = (pi16)(ymin >> 2); r1 = (pi16)((ymax + 3) >> 2);
     if (r0 < 0) r0 = 0;
     if (r1 > d->devh) r1 = d->devh;
-    if (xmax < 0 || (xmin >> 2) >= d->devw) return;
+    if (xmax < 0 || (xmin >> 2) >= d->devw) return 0;
     d->nopen = 0;
     for (r = r0; r < r1; r++) {
         pi16 Y = (pi16)(r * 4 + 2), nx = 0, start = 0, k;
@@ -1742,16 +1772,17 @@ static void fill_poly1(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *
         pi16 wind = 0;
         i = 0;
         for (s = 0; s < nsub; s++) {
-            pi16 st = i, en = subend[s], j;
-            for (j = st; j < en; j++) {
-                pi16 k2 = (j + 1 < en) ? j + 1 : st;
-                pi16 x0 = px[j], y0 = py[j], x1 = px[k2], y1 = py[k2];
+            /* edges j -> k; the first one closes the subpath (last -> first).
+             * Only the new end point's y is loaded per edge. */
+            pi16 en = subend[s], j = en - 1, k, y0 = py[en - 1];
+            for (k = i; k < en; j = k, k++) {
+                pi16 y1 = py[k], x0, x, m;
                 pi8 dir;
-                pi16 x, m;
-                if (y0 <= Y && y1 > Y) dir = 1;
-                else if (y1 <= Y && y0 > Y) dir = -1;
-                else continue;
-                x = (pi16)(x0 + (pi32)(Y - y0) * (x1 - x0) / (y1 - y0));
+                if (y0 <= Y) { if (y1 <= Y) { y0 = y1; continue; } dir = 1; }
+                else { if (y1 > Y) { y0 = y1; continue; } dir = -1; }
+                x0 = px[j];
+                x = x0 + muldiv16(Y - y0, px[k] - x0, y1 - y0);
+                y0 = y1;
                 if (nx >= MAXX) continue;
                 m = nx++;
                 while (m > 0 && xs[m - 1] > x) { xs[m] = xs[m - 1]; dirs[m] = dirs[m - 1]; m--; }
@@ -1784,6 +1815,7 @@ static void fill_poly1(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *
         out_rect(d, col, a, c, b, e);
     }
     }
+    return hit;
 }
 
 /* ====================================================================== */
@@ -1793,10 +1825,12 @@ static GState PFAR *GS(PdfDoc PFAR *d) { return &d->gs[d->gsp]; }
 
 static pi16 fx2q(fx v)
 {
-    v = (v + 0x2000L) >> 14;
-    if (v > 8000) v = 8000;
-    if (v < -8000) v = -8000;
-    return (pi16)v;
+    /* (v + 0x2000) >> 14 from the two halves: a 32-bit shift by 14 is a
+     * slow loop on the 8086 */
+    v += 0x2000L;
+    if (v >= (8001L << 14)) return 8000;
+    if (v < -(8000L << 14)) return -8000;
+    return (pi16)(((pu16)((pu32)v >> 16) << 2) | ((pu16)v >> 14));
 }
 
 static void xform(fx PFAR *m, fx x, fx y, fx PFAR *ox, fx PFAR *oy)
@@ -1846,33 +1880,44 @@ static void path_line(PdfDoc PFAR *d, fx x, fx y)
     d->curx = x; d->cury = y;
 }
 
+static pi16 p_abs16(pi16 v) { return v < 0 ? -v : v; }
+
+/* Bezier p[8] = x0 y0 x1 y1 x2 y2 x3 y3 (quarter px) into 2^k segments by
+ * midpoint subdivision: 16-bit adds and shifts only (fast on 8086) */
+static void bez_split(PdfDoc PFAR *d, pi16 PFAR *p, pi16 k)
+{
+    pi16 q[8], r[8], i;
+    if (k == 0) {
+        if (d->npts < MAXPTS) { d->px[d->npts] = p[6]; d->py[d->npts] = p[7]; d->npts++; }
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        pi16 ab = (p[i] + p[2 + i]) >> 1, bc = (p[2 + i] + p[4 + i]) >> 1, ce = (p[4 + i] + p[6 + i]) >> 1;
+        pi16 abc = (ab + bc) >> 1, bce = (bc + ce) >> 1;
+        q[i] = p[i]; q[2 + i] = ab; q[4 + i] = abc; q[6 + i] = r[i] = (abc + bce) >> 1;
+        r[2 + i] = bce; r[4 + i] = ce; r[6 + i] = p[6 + i];
+    }
+    bez_split(d, q, k - 1);
+    bez_split(d, r, k - 1);
+}
+
 static void path_curve(PdfDoc PFAR *d, fx x1, fx y1, fx x2, fx y2, fx x3, fx y3)
 {
-    fx ax, ay, bx, by, cx, cy, ex, ey;
-    pi32 X0, Y0, X1, Y1, X2, Y2, X3, Y3, len;
-    pi16 n, i;
+    fx ax, ay;
+    pi16 p[8];
+    pi32 len;
     if (d->nsub == 0) path_move(d, d->curx, d->cury);
-    xform(GS(d)->ctm, d->curx, d->cury, &ax, &ay);
-    xform(GS(d)->ctm, x1, y1, &bx, &by);
-    xform(GS(d)->ctm, x2, y2, &cx, &cy);
-    xform(GS(d)->ctm, x3, y3, &ex, &ey);
-    X0 = fx2q(ax); Y0 = fx2q(ay); X1 = fx2q(bx); Y1 = fx2q(by);
-    X2 = fx2q(cx); Y2 = fx2q(cy); X3 = fx2q(ex); Y3 = fx2q(ey);
-    len = (X1 > X0 ? X1 - X0 : X0 - X1) + (Y1 > Y0 ? Y1 - Y0 : Y0 - Y1) +
-          (X2 > X1 ? X2 - X1 : X1 - X2) + (Y2 > Y1 ? Y2 - Y1 : Y1 - Y2) +
-          (X3 > X2 ? X3 - X2 : X2 - X3) + (Y3 > Y2 ? Y3 - Y2 : Y2 - Y3);
-    n = (pi16)(len / 24);                 /* ~6 px per segment */
-    if (n < 2) n = 2;
-    if (n > 16) n = 16;
-    for (i = 1; i <= n; i++) {
-        pi32 t = i, u = n - i, n3 = (pi32)n * n * n;
-        pi32 c0 = u * u * u, c1 = 3 * u * u * t, c2 = 3 * u * t * t, c3 = t * t * t;
-        pi32 qx = (c0 * X0 + c1 * X1 + c2 * X2 + c3 * X3) / n3;
-        pi32 qy = (c0 * Y0 + c1 * Y1 + c2 * Y2 + c3 * Y3) / n3;
-        if (d->npts >= MAXPTS) break;
-        d->px[d->npts] = (pi16)qx; d->py[d->npts] = (pi16)qy; d->npts++;
-        d->subend[d->nsub - 1] = d->npts;
-    }
+    if (d->npts && !d->subclosed[d->nsub - 1]) {   /* start = last point, already in device space */
+        p[0] = d->px[d->npts - 1]; p[1] = d->py[d->npts - 1];
+    } else { xform(GS(d)->ctm, d->curx, d->cury, &ax, &ay); p[0] = fx2q(ax); p[1] = fx2q(ay); }
+    xform(GS(d)->ctm, x1, y1, &ax, &ay); p[2] = fx2q(ax); p[3] = fx2q(ay);
+    xform(GS(d)->ctm, x2, y2, &ax, &ay); p[4] = fx2q(ax); p[5] = fx2q(ay);
+    xform(GS(d)->ctm, x3, y3, &ax, &ay); p[6] = fx2q(ax); p[7] = fx2q(ay);
+    len = (pi32)p_abs16(p[2] - p[0]) + p_abs16(p[3] - p[1]) + p_abs16(p[4] - p[2]) +
+          p_abs16(p[5] - p[3]) + p_abs16(p[6] - p[4]) + p_abs16(p[7] - p[5]);
+    /* ~6 px per segment, 2..16 segments */
+    bez_split(d, p, len < 72 ? 1 : len < 144 ? 2 : len < 288 ? 3 : 4);
+    d->subend[d->nsub - 1] = d->npts;
     d->curx = x3; d->cury = y3;
 }
 
@@ -2648,66 +2693,143 @@ static pi16 t3_wanted(PdfDoc PFAR *d, fx PFAR *trm)
     return size >= FX(7) && d->dlpos < (d->dlsize >> 1);
 }
 
+/* Path building and painting operators, shared by content streams and
+ * Type3 glyph procedures. v[0..5] = the last six operands (missing = 0).
+ * Returns 0 = no path operator, 1 = path changed, 2 = painted. */
+static pi16 path_op(PdfDoc PFAR *d, fx PFAR *v)
+{
+    pu8 paint = 0, c1 = 0;                 /* c1 = 2nd char, 1 = one letter */
+    if (d->tok.len == 1) c1 = 1;
+    else if (d->tok.len == 2) c1 = d->tok.s[1];
+    switch (d->tok.s[0]) {
+    case 'c':
+        if (c1 == 'm') { mat_mul(GS(d)->ctm, v, GS(d)->ctm); return 1; }
+        if (c1 != 1) return 0;
+        path_curve(d, v[0], v[1], v[2], v[3], v[4], v[5]); return 1;
+    case 'v': if (c1 != 1) return 0; path_curve(d, d->curx, d->cury, v[2], v[3], v[4], v[5]); return 1;
+    case 'y': if (c1 != 1) return 0; path_curve(d, v[2], v[3], v[4], v[5], v[4], v[5]); return 1;
+    case 'm': if (c1 != 1) return 0; path_move(d, v[4], v[5]); return 1;
+    case 'l': if (c1 != 1) return 0; path_line(d, v[4], v[5]); return 1;
+    case 'h': if (c1 != 1) return 0; path_close(d); return 1;
+    case 'w': if (c1 != 1) return 0; GS(d)->lw = v[5]; return 1;
+    case 'r': if (c1 != 'e') return 0; path_rect(d, v[2], v[3], v[4], v[5]); return 1;
+    case 'n': if (c1 != 1) return 0; break;
+    case 'f': case 'F': paint = 1; break;
+    case 'B': if (c1 != 1 && c1 != '*') return 0; paint = 3; break;
+    case 'b': if (c1 != 1 && c1 != '*') return 0; path_close(d); paint = 3; break;
+    case 's': if (c1 != 1) return 0; path_close(d); paint = 2; break;
+    case 'S': if (c1 != 1) return 0; paint = 2; break;
+    default: return 0;
+    }
+    if (paint & 1) do_fill(d, (pu8)(d->tok.len > 1));
+    if (paint & 2) do_stroke(d);
+    path_reset(d);
+    return 2;
+}
+
+/* Number in a glyph procedure, first character c already read: 16-bit
+ * steps only (integers are the rule there) */
+static fx t3_num(Src PFAR *s, pi16 c)
+{
+    pu16 ip = 0, fp = 0, dv = 1;
+    pu8 neg = 0, frac = 0;
+    fx v;
+    if (c == '-') neg = 1;
+    else if (c == '.') frac = 1;
+    else if (c != '+') ip = (pu16)(c - '0');
+    for (;;) {
+        c = s->pos < s->len ? s->buf[s->pos] : src_peek(s);
+        if (c >= '0' && c <= '9') {
+            if (!frac) ip = ip < 3276 ? (ip << 3) + (ip << 1) + (pu16)(c - '0') : 32767;   /* no MUL */
+            else if (dv < 10000) { fp = fp * 10 + (pu16)(c - '0'); dv *= 10; }
+        } else if (c == '.' && !frac) frac = 1;
+        else break;
+        s->pos++;
+    }
+    v = FX(ip);
+    if (fp) v += (fx)(((pu32)fp << 16) / dv);
+    return neg ? -v : v;
+}
+
 /* Run a Type3 glyph procedure as a path in the text position. Only plain
  * (unfiltered) procedures with path operators; returns 0 if not drawn. */
-static pi16 draw_t3(PdfDoc PFAR *d, Font PFAR *f, pu16 obj, fx PFAR *trm)
+static pi16 draw_t3(PdfDoc PFAR *d, Font PFAR *f, pu16 code, fx PFAR *trm)
 {
     GState PFAR *g = GS(d);
     pu16 mark = d->atop, sd;
     pi32 len, off;
     pu8 flags;
-    fx gm[6], v[6];
-    pi16 nv = 0, t, drawn = 0;
+    fx gm[6], v[12];
+    pi16 t, nv = 0, drawn = 0;
     Src s;
     if (g->tr == 3 || g->tr == 7 || d->gsp + 1 >= MAXGS) return 0;
-    sd = load_obj(d, obj);
-    off = d->streamoff;
-    if (sd == NIL || off < 0 || stream_info(d, sd, &len, &flags) != 0 || flags) { d->atop = mark; return 0; }
-    d->atop = mark;
+    /* where the glyph procedure is: remembered per code, since looking it
+     * up costs two object reads (the procedure and its /Length) */
+    if (!f->t3off) {
+        f->t3off = (pi32 PFAR *)fp_alloc(d, 256 * 6);
+        if (f->t3off) p_memset(f->t3off, 0, 256 * 6);
+    }
+    if (f->t3off && f->t3off[code]) {
+        off = f->t3off[code];
+        len = ((pu16 PFAR *)(f->t3off + 256))[code];
+    } else {
+        sd = load_obj(d, f->t3[code]);
+        off = d->streamoff;
+        if (sd == NIL || off < 0 || stream_info(d, sd, &len, &flags) != 0 || flags) { d->atop = mark; return 0; }
+        d->atop = mark;
+        if (f->t3off && len < 0xFFFFL) { f->t3off[code] = off; ((pu16 PFAR *)(f->t3off + 256))[code] = (pu16)len; }
+    }
     /* glyph space -> device: [fs*th/upm 0 0 fs/upm 0 rise] x trm */
     gm[0] = fx_div(fx_mul(g->fs, g->th), FX(f->t3upm)); gm[1] = 0; gm[2] = 0;
     gm[3] = fx_div(g->fs, FX(f->t3upm)); gm[4] = 0; gm[5] = g->ts;
     d->gs[d->gsp + 1] = *g; d->gsp++;
     mat_mul(GS(d)->ctm, gm, trm);
     path_reset(d);
-    src_file(d, &s, d->gbuf, GBUF_SIZE, off, off + len);
-    while ((t = lex(&s, &d->tok)) != T_EOF) {
-        Tok PFAR *k = &d->tok;
-        if (t == T_NUM) {
-            if (nv == 6) { pi16 i; for (i = 1; i < 6; i++) v[i - 1] = v[i]; nv--; }
-            v[nv++] = k->num;
+    d->bmfirst = 1;
+    /* read through gbuf and the object lookup buffer behind it (768 bytes:
+     * most glyph procedures in one read); the lookup buffer is void after */
+    src_file(d, &s, d->gbuf, GBUF_SIZE + LKBUF_SIZE, off, off + len);
+    d->lk.pos = d->lk.len = 0;
+    /* operands at v[6..6+nv-1]; v[0..5] stay 0, so v + nv holds the last
+     * six operands with zeros for missing ones. Numbers and operators are
+     * scanned here directly (glyph procedures are long lists of numbers);
+     * anything else goes through lex(). */
+    for (t = 0; t < 6; t++) v[t] = 0;
+    for (;;) {
+        pi16 c = s.pos < s.len ? s.buf[s.pos++] : src_get(&s);
+        fx num;
+        if (c < 0) break;
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == 0 || c == '\f') continue;
+        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.') {
+            num = t3_num(&s, c);
+        push:
+            if (nv == 6) { for (t = 6; t < 11; t++) v[t] = v[t + 1]; nv--; }
+            v[6 + nv++] = num;
             continue;
         }
-        if (t != T_KW) { nv = 0; continue; }
-#define A(i) (nv > (i) ? v[nv - 1 - (i)] : 0)
-        if (k->len == 1) switch (k->s[0]) {
-            case 'm': path_move(d, A(1), A(0)); break;
-            case 'l': path_line(d, A(1), A(0)); break;
-            case 'c': path_curve(d, A(5), A(4), A(3), A(2), A(1), A(0)); break;
-            case 'v': path_curve(d, d->curx, d->cury, A(3), A(2), A(1), A(0)); break;
-            case 'y': path_curve(d, A(3), A(2), A(1), A(0), A(1), A(0)); break;
-            case 'h': path_close(d); break;
-            case 'f': case 'F': do_fill(d, 0); path_reset(d); drawn = 1; break;
-            case 'B': do_fill(d, 0); do_stroke(d); path_reset(d); drawn = 1; break;
-            case 'b': path_close(d); do_fill(d, 0); do_stroke(d); path_reset(d); drawn = 1; break;
-            case 'S': do_stroke(d); path_reset(d); drawn = 1; break;
-            case 's': path_close(d); do_stroke(d); path_reset(d); drawn = 1; break;
-            case 'n': path_reset(d); break;
-            case 'w': GS(d)->lw = A(0); break;
-            default: break;
-        } else if (k->len == 2) {
-            if (k->s[0] == 'r' && k->s[1] == 'e') path_rect(d, A(3), A(2), A(1), A(0));
-            else if (k->s[0] == 'f' && k->s[1] == '*') { do_fill(d, 1); path_reset(d); drawn = 1; }
-            else if (k->s[0] == 'c' && k->s[1] == 'm') {
-                fx m[6];
-                m[0] = A(5); m[1] = A(4); m[2] = A(3); m[3] = A(2); m[4] = A(1); m[5] = A(0);
-                mat_mul(GS(d)->ctm, m, GS(d)->ctm);
-            } else if (k->s[0] == 'B' && k->s[1] == 'I') break;   /* bitmap glyphs: not here */
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+            Tok PFAR *k = &d->tok;
+            k->s[0] = (pu8)c; k->len = 1;
+            for (;;) {
+                c = s.pos < s.len ? s.buf[s.pos] : src_peek(&s);
+                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '*') ||
+                    k->len >= TOKMAX - 1) break;
+                k->s[k->len++] = (pu8)c; s.pos++;
+            }
+        op:
+            if (d->tok.len == 2 && d->tok.s[0] == 'B' && d->tok.s[1] == 'I') break;   /* bitmap glyphs: not here */
+            if (path_op(d, v + nv) == 2) drawn = 1;
+        } else {
+            s.pos--;                      /* comments, names, strings ... */
+            t = lex(&s, &d->tok);
+            if (t == T_EOF) break;
+            if (t == T_NUM) { num = d->tok.num; goto push; }
+            if (t == T_KW) goto op;
         }
-#undef A
         nv = 0;
     }
     path_reset(d);
+    d->bmfirst = 0;
     d->gsp--;
     d->atop = mark;
     return drawn;
@@ -2744,7 +2866,7 @@ static void show_string(PdfDoc PFAR *d, const pu8 PFAR *s, pu16 len)
             if (ch == ' ') sp = sp ? sp : 2;
             if (f && f->t3 && f->t3[code] && t3_wanted(d, trm)) {
                 run_flush(d);
-                if (draw_t3(d, f, f->t3[code], trm)) { show_glyph(d, 0, w, sp == 1, trm); continue; }
+                if (draw_t3(d, f, code, trm)) { show_glyph(d, 0, w, sp == 1, trm); continue; }
             }
         }
         if (sp == 2) {           /* a space glyph without word spacing */
@@ -3965,55 +4087,33 @@ static void exec_op(PdfDoc PFAR *d)
     pi16 n = d->nops;
     GState PFAR *g = GS(d);
     pu8 c0 = d->tok.s[0];
-    fx a = opn(d, n - 6), b = opn(d, n - 5), c = opn(d, n - 4), e = opn(d, n - 3), f = opn(d, n - 2), h = opn(d, n - 1);
+    fx v[6], a, b, c, e, f, h;
+    pi16 i;
+    for (i = 0; i < 6; i++) v[i] = opn(d, n - 6 + i);
+    if (path_op(d, v)) return;
+    a = v[0]; b = v[1]; c = v[2]; e = v[3]; f = v[4]; h = v[5];
 
     switch (c0) {
     case 'q': if (kw(d, (KS + 1274)) && d->gsp + 1 < MAXGS) { d->gs[d->gsp + 1] = d->gs[d->gsp]; d->gsp++; } return;
     case 'Q': if (kw(d, (KS + 1276)) && d->gsp > 0) d->gsp--; return;
-    case 'c':
-        if (kw(d, (KS + 1278))) { fx m[6]; m[0] = a; m[1] = b; m[2] = c; m[3] = e; m[4] = f; m[5] = h; mat_mul(g->ctm, m, g->ctm); }
-        else if (kw(d, (KS + 1281))) path_curve(d, a, b, c, e, f, h);
-        return;
-    case 'w': if (kw(d, (KS + 1283))) g->lw = h; return;
-    case 'm': if (kw(d, (KS + 1285))) path_move(d, f, h); return;
-    case 'l': if (kw(d, (KS + 1287))) path_line(d, f, h); return;
-    case 'v': if (kw(d, (KS + 1289))) path_curve(d, d->curx, d->cury, c, e, f, h); return;
-    case 'y': if (kw(d, (KS + 1291))) path_curve(d, c, e, f, h, f, h); return;
-    case 'h': if (kw(d, (KS + 1293))) path_close(d); return;
-    case 'r':
-        if (kw(d, (KS + 1295))) path_rect(d, c, e, f, h);
-        else if (kw(d, (KS + 1298))) set_color(d, 0, 3);
-        return;
-    case 'R': if (kw(d, (KS + 1301))) set_color(d, 1, 3); return;
-    case 'g': if (kw(d, (KS + 1304))) set_color(d, 0, 1); return;
+    case 'r': if (kw(d, (KS + 1278))) set_color(d, 0, 3); return;
+    case 'R': if (kw(d, (KS + 1281))) set_color(d, 1, 3); return;
+    case 'g': if (kw(d, (KS + 1284))) set_color(d, 0, 1); return;
     case 'G': if (kw(d, (KS + 1147))) set_color(d, 1, 1); return;
-    case 'k': if (kw(d, (KS + 1306))) set_color(d, 0, 4); return;
-    case 'K': if (kw(d, (KS + 1308))) set_color(d, 1, 4); return;
-    case 's':
-        if (kw(d, (KS + 1310))) { path_close(d); do_stroke(d); path_reset(d); }
-        else if (kw(d, (KS + 1312)) || kw(d, (KS + 1315))) set_color(d, 0, 0);
-        return;
-    case 'S':
-        if (kw(d, (KS + 1319))) { do_stroke(d); path_reset(d); }
-        else if (kw(d, (KS + 1321)) || kw(d, (KS + 1324))) set_color(d, 1, 0);
-        return;
-    case 'f': case 'F':
-        do_fill(d, (pu8)(d->tok.len > 1)); path_reset(d); return;
+    case 'k': if (kw(d, (KS + 1286))) set_color(d, 0, 4); return;
+    case 'K': if (kw(d, (KS + 1288))) set_color(d, 1, 4); return;
+    case 's': if (kw(d, (KS + 1290)) || kw(d, (KS + 1293))) set_color(d, 0, 0); return;
+    case 'S': if (kw(d, (KS + 1297)) || kw(d, (KS + 1300))) set_color(d, 1, 0); return;
     case 'B':
-        if (kw(d, (KS + 1328)) || kw(d, (KS + 1330))) { do_fill(d, (pu8)(d->tok.len > 1)); do_stroke(d); path_reset(d); }
-        else if (kw(d, (KS + 1333))) { set_tm(d, FXONE, 0, 0, FXONE, 0, 0); }
-        else if (kw(d, (KS + 1336))) inline_image(d);
+        if (kw(d, (KS + 1304))) { set_tm(d, FXONE, 0, 0, FXONE, 0, 0); }
+        else if (kw(d, (KS + 1307))) inline_image(d);
         return;
-    case 'b':
-        if (kw(d, (KS + 1339)) || kw(d, (KS + 1341))) { path_close(d); do_fill(d, (pu8)(d->tok.len > 1)); do_stroke(d); path_reset(d); }
-        return;
-    case 'n': if (kw(d, (KS + 1344))) path_reset(d); return;
-    case 'E': if (kw(d, (KS + 1346))) run_flush(d); return;
-    case 'D': if (kw(d, (KS + 1349)) && n > 0 && d->ops[n - 1].type == T_NAME)
+    case 'E': if (kw(d, (KS + 1310))) run_flush(d); return;
+    case 'D': if (kw(d, (KS + 1313)) && n > 0 && d->ops[n - 1].type == T_NAME)
                   do_xobject(d, d->opstr + d->ops[n - 1].soff, d->ops[n - 1].slen);
               return;
     case 'T':
-        if (d->tok.len != 2 && !kw(d, (KS + 1352))) return;
+        if (d->tok.len != 2 && !kw(d, (KS + 1316))) return;
         switch (d->tok.s[1]) {
         case 'c': g->tc = h; return;
         case 'w': g->tw = h; return;
@@ -4168,7 +4268,7 @@ pi16 PAPI pdf_render(pu8 PFAR *work, pi16 page, pu16 scale256, pu8 PFAR *dl, pu1
     {
         pu16 o = load_obj(d, d->pageobj), c, k;
         d->ncont = 0; d->curcont = 0;
-        c = dict_get(d, o, (KS + 1355));
+        c = dict_get(d, o, (KS + 1319));
         if (c != NIL && NODE(d, c)->type == N_REF) {
             pi32 num = NODE(d, c)->val;
             pu16 r = load_obj(d, num);

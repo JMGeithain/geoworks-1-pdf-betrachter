@@ -49,7 +49,11 @@ fx fx_mul(fx a, fx b)
     if (a < 0) { a = -a; neg ^= 1; }
     if (b < 0) { b = -b; neg ^= 1; }
     ah = (pu16)((pu32)a >> 16); al = (pu16)a; bh = (pu16)((pu32)b >> 16); bl = (pu16)b;
-    r = (mul16(ah, bh) << 16) + mul16(ah, bl) + mul16(al, bh) + (mul16(al, bl) >> 16);
+    /* skip zero halves: integers (al/bl = 0) and zero matrix entries are
+     * common, and every MUL costs ~120 cycles on the 8086 */
+    r = 0;
+    if (ah) { if (bh) r = mul16(ah, bh) << 16; if (bl) r += mul16(ah, bl); }
+    if (al) { if (bh) r += mul16(al, bh); if (bl) r += mul16(al, bl) >> 16; }
     return neg ? -(fx)r : (fx)r;
 }
 
@@ -400,7 +404,8 @@ pi16 lex(Src PFAR *s, Tok PFAR *t)
     pi16 c, h;
     t->len = 0; t->isint = 0; t->num = 0; t->ival = 0;
     for (;;) {
-        c = src_get(s);
+        if (s->pos < s->len) { c = s->buf[s->pos++]; s->tpos++; }   /* src_get inline */
+        else c = src_get(s);
         if (c < 0) { t->type = T_EOF; return T_EOF; }
         if (IS_WS(c)) continue;
         if (c == '%') { while (c >= 0 && c != '\n' && c != '\r') c = src_get(s); continue; }
@@ -478,14 +483,21 @@ pi16 lex(Src PFAR *s, Tok PFAR *t)
         else if (c == '.') frac = 1;
         else if (c != '+') { ip = c - '0'; any = 1; }
         for (;;) {
-            c = src_peek(s);
+            c = s->pos < s->len ? s->buf[s->pos] : src_peek(s);   /* src_peek inline */
+            if (c < 0) break;
+            s->pos++; s->tpos++;                    /* = src_get after a peek */
             if (c >= '0' && c <= '9') {
-                src_get(s); any = 1;
-                if (!frac) { if (ip < 100000000L) ip = ip * 10 + (c - '0'); }
-                else if (div < 100000UL) { fp = fp * 10 + (pu32)(c - '0'); div *= 10; }
-            } else if (c == '.' && !frac) { src_get(s); frac = 1; }
-            else if (c == '-' ) { src_get(s); }        /* tolerate 0.0-1 junk */
-            else break;
+                any = 1;
+                c -= '0';
+                /* 16-bit steps while small: 32-bit multiplies are slow on 8086 */
+                if (!frac) {
+                    if (ip < 6553) ip = (pu16)((pu16)ip * 10U + (pu16)c);
+                    else if (ip < 100000000L) ip = ip * 10 + c;
+                } else if (div < 10000UL) { fp = (pu16)((pu16)fp * 10U + (pu16)c); div = (pu16)((pu16)div * 10U); }
+                else if (div < 100000UL) { fp = fp * 10 + (pu32)c; div *= 10; }
+            } else if (c == '.' && !frac) frac = 1;
+            else if (c == '-' ) ;                   /* tolerate 0.0-1 junk */
+            else { s->pos--; s->tpos--; break; }
         }
         (void)any;
         t->isint = !frac;
@@ -500,9 +512,10 @@ pi16 lex(Src PFAR *s, Tok PFAR *t)
     /* keyword */
     tok_put(t, c);
     for (;;) {
-        c = src_peek(s);
+        c = s->pos < s->len ? s->buf[s->pos] : src_peek(s);
         if (c < 0 || IS_WS(c) || IS_DEL(c)) break;
-        tok_put(t, src_get(s));
+        s->pos++; s->tpos++;
+        tok_put(t, c);
     }
     t->s[t->len] = 0;
     return t->type = T_KW;
@@ -1084,10 +1097,10 @@ pi16 PAPI pdf_open(pu16 file, pi32 sz, PdfReadFn rd, pu8 PFAR *work, pu16 worksi
     d->win = p; p += WIN_SIZE;
     d->arena = p; p += ARENA_SIZE;
     d->fpool = p; p += FPOOL_SIZE;
+    d->gbuf = p; p += GBUF_SIZE;       /* gbuf + lkbuf: one buffer for glyphs */
     d->lkbuf = p; p += LKBUF_SIZE;
     d->rawbuf = p; p += RAWBUF_SIZE;
-    d->cbuf = p; p += CBUF_SIZE;
-    d->gbuf = p;
+    d->cbuf = p;
     d->file = file; d->rd = rd;
     if (xref && xrefsize >= 64) {
         pu16 i;

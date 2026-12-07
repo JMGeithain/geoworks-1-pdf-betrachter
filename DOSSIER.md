@@ -1,6 +1,6 @@
 # Dossier: PDF-Betrachter für GeoWorks Ensemble 1.2
 
-Stand: 30. November 2026, Version 0.16
+Stand: 7. Dezember 2026, Version 1.0
 
 ## 1. Worum es geht
 
@@ -299,6 +299,11 @@ python3 tools/dl2png.py out/x-0.dl out/x.png
 ```
 
 - `tools/compare.py` vergleicht mit pdftoppm.
+- `tools/prof16.sh datei.pdf [zoom]` misst die echte 16-Bit-Bibliothek
+  (Open-Watcom-Code) in Unicorn: geschätzte 8086-Zyklen je Funktion und die
+  Zahl der Lesezugriffe. `BLK=_funktion` zeigt die heißesten Blöcke.
+- Das Codesegment ALGORITHM ist fast voll (64 KB, Stand 1.1: 0xFCCB Byte);
+  größere Erweiterungen brauchen vorher Platz.
 - `testdocs/` enthält 20 gezielte Testdateien, `testdocs15/` dieselben als
   PDF 1.5 mit Objekt-Streams.
 
@@ -318,6 +323,11 @@ python3 tools/dl2png.py out/x-0.dl out/x.png
 | 0.13 | Hilfe im Stil der GeoWorks-Hilfefenster (Titel, Textseite, Bildlaufleiste, Knöpfe) |
 | 0.14 | Text kopieren (Bearbeiten / Text der Seite), weniger gesperrter Speicher, Dateiname in der Statuszeile, Doppelklick in der Dateiauswahl, Mausrad |
 | 0.15 | Große Type3-Schriften des PDF-Druckertreibers (z. B. FetteFraktur) werden gefunden und gezeichnet, Umlaute und Zeichen ab 80h richtig, Währungszeichen DBh; Hilfe als echtes Hilfefenster wie in GeoZeit |
+| 1.1 | Schneller bei Type3-Schriften (Schriftproben des PDF-Druckertreibers): eigener Zahlen-/Operator-Leser für Glyphenprozeduren, Strom-Lage je Zeichen im Font-Pool gemerkt (`t3off`), Glyphenpuffer = gbuf+lkbuf (768 Byte), Kurven per Mittelpunkt-Teilung (nur 16-Bit-Additionen), Glyphen direkt als Bitmap (eine Rasterung statt zwei), Kantenschleife lädt je Kante nur einen Punkt und rechnet mit IMUL/IDIV, `fx_mul` überspringt Null-Hälften, `lex` zählt Ziffern in 16 Bit, `fx2q` ohne 32-Bit-Schiebeschleife; Pfadoperatoren gemeinsam in `path_op`. Gemessen (8086-Zyklen geschätzt, Unicorn): FRAKTUR.PDF 1189 M → 471 M, CALLALIL.PDF 1726 M → 649 M; Lesezugriffe 3025 → 1513 bzw. 3588 → 1687 |
+| 1.0 | Erste fertige Version: alles aus 0.13–0.19; der Öffnen-Dialog beginnt in GEOWORKS\DOCUMENT bzw. im Ordner des aus dem GeoManager geöffneten Dokuments (0x4203 = Pfad setzen, CX:DX Pfad, BP Laufwerk; MOTIF-Handler OLFileSelector 31:0247) |
+| 0.19 | Fenster wie GeoWrite: GenView scrollt selbst (Attribute 0xF830/0x8080 wie GeoDraw, Dokumentgröße per 0x421F CX×DX), Knopfleiste (Hint 0x402B: Kinder nebeneinander, 0x402A untereinander) mit einzeiliger GenText-Statuszeile (Hints 0x4012/0x420C) und GenTriggern (alle 0x0C06, Unterscheidung über DX = Chunk), Seite mit Schatten auf 50-%-Raster (GrSetAreaMask 57); eigene Statuszeile, Knöpfe, Bildlaufleisten und Mausbehandlung entfallen |
+| 0.18 | Datei / Öffnen mit dem Standard-Dateiauswahldialog von GeoWorks (GenFileSelector, UI-Klasse 99, aufgebaut wie im Viewer: Maske *.PDF, Suchflags 0xD018, Aktion 0x0C00 an den Prozess; Nachrichten 0x4200 Eintrag, 0x421A öffnen, 0x4202 Pfad + Laufwerk, 0x4200 Name des Eintrags (36 Byte; 0x4206 ist der Datenträgername), 0x419B Dialog schließen); die eigene Dateiliste entfällt |
+| 0.17 | „Info über PDF-Betrachter“ als zentriertes Fenster (GenSummons mit eigener Zeichenfläche wie in der BeispielApp 2.4: Name, Version, JME-Logo, Funktionen, Copyright, jede Zeile über die Berkeley-Breiten zentriert); Info und Hilfe schließen mit ESC (Moniker-Byte 0xFE, Kürzel 0x0F1B) |
 | 0.16 | Schnelleres Blättern bei Textseiten: Textmatrix einmal je Zeichenkette statt je Zeichen, keine Division je Zeichen, Festkomma-Multiplikation mit 4 statt 12 MUL-Befehlen |
 
 Die vollständige Liste steht in `dist/LIESMICH.TXT`.

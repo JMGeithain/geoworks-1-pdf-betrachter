@@ -1,4 +1,4 @@
-PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.16
+PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Version 1.1
 
 Installation (GeoWorks vorher sauber beenden):
   PDFCORE.GEO  ->  GEOWORKS\SYSTEM
@@ -8,20 +8,21 @@ Installation (GeoWorks vorher sauber beenden):
   BILDER.PDF   ->  GEOWORKS\DOCUMENT  (vier JPEG-Bilder, Farbe und Grau)
   BILDER2.PDF  ->  GEOWORKS\DOCUMENT  (JPEG und PNG mit Transparenz)
 
-Menue Datei: Oeffnen (Ordner und PDFs, zuerst DOCUMENT), Schliessen, Info, Hilfe.
-In der Liste: Klick markiert, Doppelklick oder Eingabe oeffnet.
-[NAME] ist ein Ordner, [..] oder Ruecktaste = eine Ebene hoeher.
+Menue Datei: Oeffnen (der GeoWorks-Dialog wie in GeoWrite), Schliessen,
+  Info ueber PDF-Betrachter. Menue Hilfe: Hilfe zum PDF-Betrachter.
+Info und Hilfe schliessen mit dem Knopf, mit ESC (Info auch mit Eingabe).
+Im Oeffnen-Dialog: Klick markiert, Doppelklick oder "Oeffnen" oeffnet,
+Abbruch oder ESC schliesst ihn.
 
 Maus:
-  Knoepfe oben rechts: Erste, Zurueck, Weiter, Letzte, - und + (Zoom)
-  Scroll-Leisten: Pfeile schieben, Klick in die Leiste springt dorthin
+  Leiste ueber der Seite: Datei, Seite, Zoom und die Knoepfe Erste,
+  Zurueck, Weiter, Letzte, - und + (Zoom)
+  Bildlaufleisten und Mausrad: wie in GeoWrite
 
 Tastatur (Ziffernblock):
-  9 / 3      Bild auf / Bild ab, am Seitenende weiterblaettern
-  8 2 4 6    schieben
+  9 / 3      vorige / naechste Seite (auch p / n und Leertaste)
   7 / 1      erste / letzte Seite
   + / -      Zoom
-  Leertaste, n / p, j / k  wie Bild ab, Seite vor/zurueck, schieben
 
 Bilder: 16 Farben (gerastert), JPEG, Transparenz. Progressive JPEG
 und CMYK-JPEG erscheinen noch als graue Platzhalter.
@@ -38,6 +39,36 @@ PDF-Dateien per Doppelklick im GeoManager oeffnen:
   Der erste Eintrag ist das Symbol, der zweite das Programm, das
   startet. PDFVIEW.GEO muss in WORLD liegen. Danach GeoWorks neu
   starten. Der PDF-Betrachter sollte vorher geschlossen sein.
+
+Englische Fassung "PDF Viewer": PDFVIEWE.GEO (nach WORLD, Token PDFE),
+  Beschreibung in README.TXT. Sie nutzt dasselbe PDFCORE.GEO und kann
+  neben dem PDF-Betrachter installiert werden.
+
+Neu in 1.1: Seiten mit vielen Zeichen aus eingebetteten Schriften (Type3,
+  z. B. Schriftproben aus dem eigenen PDF-Druckertreiber) erscheinen etwa
+  doppelt so schnell: Glyphen werden direkt gelesen statt ueber den
+  allgemeinen Zerleger, ihre Lage in der Datei wird gemerkt, Kurven ohne
+  Multiplikationen geteilt und jede Glyphe nur noch einmal gerastert.
+  Halb so viele Dateizugriffe, rund 60 % weniger Rechenarbeit.
+
+Neu in 1.0: Der Oeffnen-Dialog beginnt im Ordner GEOWORKS\DOCUMENT (oder im
+  Ordner des Dokuments, das per Doppelklick im GeoManager geoeffnet wurde).
+  Die Knoepfe stehen nebeneinander in der Leiste ueber der Seite.
+
+Neu in 0.19: Das Fenster sieht aus wie in GeoWrite: echte Motif-
+  Bildlaufleisten (Scrollen ohne Flackern), eine Leiste mit Statuszeile und
+  normalen GeoWorks-Knoepfen ueber der Seite, die Seite mit Schatten auf
+  grau gerastertem Grund. Die Ziffernblock-Tasten 8/2/4/6 entfallen.
+
+Neu in 0.18: Datei / Oeffnen zeigt den Standard-Dialog von GeoWorks
+  ("PDF-Dokument zum Oeffnen waehlen") mit Laufwerk, Ordnern und allen
+  *.PDF-Dateien, wie in GeoWrite oder GeoDraw. Er erscheint auch beim Start
+  ohne Dokument. Die eigene Dateiliste ist entfallen.
+
+Neu in 0.17: "Info ueber PDF-Betrachter" ist ein eigenes Fenster in der
+  Bildschirmmitte wie in der BeispielApp: Name, Version, JME-Logo, was das
+  Programm kann, Copyright - jede Zeile zentriert. Schliessen mit OK,
+  Eingabe oder ESC. Das Hilfefenster schliesst jetzt auch mit ESC.
 
 Neu in 0.16: Textseiten werden deutlich schneller aufgebaut (weniger
   Rechenarbeit je Zeichen und schnellere Festkomma-Multiplikation).

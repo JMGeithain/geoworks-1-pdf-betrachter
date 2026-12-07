@@ -11,11 +11,20 @@ use lib (($ENV{SDK} || "../pcgeos-1-sdk-v2") . "/tools/lib");
 use PCGEOS::Geos1::Format qw(from_bytes);
 use PCGEOS::Geos1::Writer qw(build_geode);
 use PCGEOS::Ensemble12::Objects qw(object_block text_moniker SAME_BLOCK);
-my ($in,$out,$dir,$w,$h)=@ARGV; die "usage\n" unless $h;
+my ($in,$out,$dir,$w,$h,$iw,$ih)=@ARGV; die "usage: postbuild.pl in out icondir w h info_w info_h\n" unless $ih;
 sub slurp {open my $f,'<:raw',$_[0] or die "$_[0]: $!"; local $/; <$f>}
 sub set16 {my ($r,$at,$v)=@_; substr($$r,$at,2)=pack('v',$v)}
 sub base {my ($ord,%o)=@_; pack('v14',0x3000,$ord,0,8,0,0,@{$o{sibling}//[0,0]},@{$o{child}//[0,0]},$o{moniker}//0,$o{accel}//0,$o{hints}//0,$o{states}//0xc000)}
-sub moniker {my ($text,$mn)=@_; pack('vvCC',1,0,0,$mn//0xff).$text."\0"}
+# English version "PDF Viewer": PDF_LANG=en (build.sh) translates the monikers
+my %EN=("\x85ffnen..."=>'Open...',"Schlie\xa7en"=>'Close',"Info \x9fber PDF-Betrachter"=>'About PDF Viewer',
+  'Erste'=>'First',"Zur\x9fck"=>'Back','Weiter'=>'Next','Letzte'=>'Last','Hilfe'=>'Help',
+  'Hilfe zum PDF-Betrachter'=>'PDF Viewer Help','Seite hoch'=>'Page up','Seite runter'=>'Page down',
+  'Bearbeiten'=>'Edit',"PDF-Dokument zum \x85ffnen w\x8ahlen"=>'Choose a PDF document to open',
+  "\x85ffnen"=>'Open','Abbruch'=>'Cancel','Text der Seite'=>'Page text','Alles kopieren'=>'Copy all',
+  'Kopieren'=>'Copy');
+my $LANG_EN=($ENV{PDF_LANG}//'') eq 'en';
+sub moniker {my ($text,$mn)=@_; if ($LANG_EN) {die "no English text for '$text'\n" unless exists $EN{$text} || $text=~/^[-+]$|^OK$/; $text=$EN{$text}//$text}
+  pack('vvCC',1,0,0,$mn//0xff).$text."\0"}
 my $g=from_bytes(slurp($in),$in);
 my @res=map {{data=>$_->{data},flags=>$_->{flags},relocations=>[map {[$_->{info},$_->{extra},$_->{offset}]} @{$_->{relocations}}]}} @{$g->{resources}};
 die "expected the 5 ensemble12 resources\n" unless @res==5;
@@ -42,18 +51,45 @@ die "interface block differs from the SDK build - layout assumption broken\n" un
 # Drucken..., Faxen...) both carry it; Motif builds one "Datei" menu from
 # them and adds Verlassen. Hilfe: own menu.
 # GEOS 1 character set: 0x85 = O-umlaut, 0xA7 = sharp s
-my %chunks=($primary_h=>[$primary,3],$title_h=>[text_moniker($title),2]);
+# the primary starts with the button bar (0xA4), then the view
+my $primary2=$primary; substr($primary2,16,4)=pack('vv',0xa4,SAME_BLOCK);
+my %chunks=($primary_h=>[$primary2,3],$title_h=>[text_moniker($title),2]);
 my ($fm,$fm_m,$fm_hints)=(0x2a,0x2c,0x2e);
-my @items=(["\x85ffnen",0x0c00],["Schlie\xa7en",0x0c01],['Info',0x0c03]);
+# "Öffnen" goes straight to the open dialog (0x4197 = initiate, chunk 0x88)
+my @items=(["\x85ffnen...",0x4197,0x88],["Schlie\xa7en",0x0c01],["Info \x9fber PDF-Betrachter",0x0c03]);
 my ($pc_h,$pc_hints)=(0x3c,0x3e);
 my ($hm,$hm_m,$hm_hints,$ht,$ht_m)=(0x42,0x44,0x46,0x48,0x4a);
-$chunks{$view_h}=[$mkview->([$fm,SAME_BLOCK]),7];
+# the page view scrolls itself with the Motif scroll bars, as in GeoDraw:
+# attributes 0x2E/0x30 as GeoDraw's view (0xF830 / 0x8080), scroll step 20;
+# the process sets the document size (message 0x421F, CX x DX) per page
+{ my $v=$mkview->([$fm,SAME_BLOCK]); set16(\$v,0x2e,0xf830); set16(\$v,0x30,0x8080);
+  set16(\$v,0x3a,20); set16(\$v,0x3c,20); $chunks{$view_h}=[$v,7]; }
+# ---- button bar above the page, as the bars of GeoWrite: status line
+# (one-line GenText, not editable: hints 0x4012 / 0x420C as GeoManager's
+# info fields) and the buttons; all buttons send 0x0C06 with CX:DX = the
+# button, the process tells them apart by the chunk ----
+my %T=(bar=>0xa4,st=>0xa6,st_t=>0xa8,st_h=>0xaa);
+my @tb=(['Erste',0xac],["Zur\x9fck",0xb0],['Weiter',0xb4],['Letzte',0xb8],['-',0xbc],['+',0xc0]);
+# hint 0x402B: children side by side (as the button group of the Viewer's
+# tool bar, WORLD\VIEWER.GEO resource 13; 0x402A = one below the other)
+$T{bar_h}=0xc4;
+$chunks{$T{bar}}=[base(80,sibling=>[$view_h,SAME_BLOCK],child=>[$T{st},SAME_BLOCK],hints=>$T{bar_h}).pack('C',2),3];
+$chunks{$T{bar_h}}=[pack('vv',0x402b,4),2];
+{ my $t=base(86,sibling=>[$tb[0][1],SAME_BLOCK],hints=>$T{st_h})
+    .pack('v',$T{st_t}).pack('H*','00000020000000001a01ffff0000').pack('v',0x0140).pack('H*','0100020f00000000000000');
+  die "status text size\n" unless length($t)==57; $chunks{$T{st}}=[$t,7]; }
+$chunks{$T{st_t}}=["\0",2];
+$chunks{$T{st_h}}=[pack('v4',0x4012,4,0x420c,4),2];
+for my $i (0..$#tb) { my ($l,$c)=@{$tb[$i]};
+  my $sib=$i<$#tb ? [$tb[$i+1][1],SAME_BLOCK] : [$T{bar}|1,SAME_BLOCK];
+  $chunks{$c}=[base(68,sibling=>$sib,moniker=>$c+2).pack('vvv',0,0x1000,0x0c06),7];
+  $chunks{$c+2}=[moniker($l,0xff),2]; }
 $chunks{$fm}=[base(80,sibling=>[$pc_h,SAME_BLOCK],child=>[0x30,SAME_BLOCK],hints=>$fm_hints).pack('C',2),3];
 $chunks{$fm_m}=["\0",2]; $chunks{$fm_hints}=[pack('v8',0x4005,4,0x4047,4,0x4006,4,0x4007,4),2];
 for my $i (0..$#items) {
-  my ($label,$msg)=@{$items[$i]}; my $th=0x30+4*$i; my $mh=$th+2;
+  my ($label,$msg,$dest)=@{$items[$i]}; my $th=0x30+4*$i; my $mh=$th+2;
   my $sib=$i<$#items ? [$th+4,SAME_BLOCK] : [$fm|1,SAME_BLOCK];
-  $chunks{$th}=[base(68,sibling=>$sib,moniker=>$mh,states=>0xc004).pack('vvv',0,0x1000,$msg),7];   # output = own process
+  $chunks{$th}=[base(68,sibling=>$sib,moniker=>$mh,states=>0xc004).pack('vvv',($dest ? ($dest,SAME_BLOCK) : (0,0x1000)),$msg),7];   # output = own process or an object here
   $chunks{$mh}=[moniker($label,0),2];
 }
 # PrintControl like the one of the Notizblock; attributes 0x2c (bit 0x20 =
@@ -64,7 +100,7 @@ my $pc=pack('v5',0x3002,1,0,0x0a,0x1f).pack('v10',0,0,$em,SAME_BLOCK,0,0,0,0,$pc
 die "PrintControl size\n" unless length($pc)==71;
 $chunks{$pc_h}=[$pc,3]; $chunks{$pc_hints}=[pack('v8',0x4005,4,0x4047,4,0x4006,4,0x4007,4),2];
 $chunks{0x40}=["\0",2];
-$chunks{$hm}=[base(80,sibling=>[$primary_h|1,SAME_BLOCK],child=>[$ht,SAME_BLOCK],moniker=>$hm_m,hints=>$hm_hints).pack('C',2),3];
+$chunks{$hm}=[base(80,sibling=>[0x74,SAME_BLOCK],child=>[$ht,SAME_BLOCK],moniker=>$hm_m,hints=>$hm_hints).pack('C',2),3];
 $chunks{$hm_m}=[moniker('Hilfe',0),2]; $chunks{$hm_hints}=[pack('vv',0x4005,4),2];
 # "Hilfe zum PDF-Betrachter": a dialog in the menu (opens by itself), built
 # like the help of GeoZeit and "Nacht der Amateure": GenTextDisplay with
@@ -85,8 +121,8 @@ $chunks{$H{up}}=[base(68,sibling=>[$H{dn},SAME_BLOCK],moniker=>$H{upm}).pack('vv
 $chunks{$H{upm}}=[moniker('Seite hoch',0xff),2];
 $chunks{$H{dn}}=[base(68,sibling=>[$H{cl},SAME_BLOCK],moniker=>$H{dnm}).pack('vvv',$H{text},SAME_BLOCK,0x226c),3];
 $chunks{$H{dnm}}=[moniker('Seite runter',0xff),2];
-$chunks{$H{cl}}=[base(68,sibling=>[$H{bar}|1,SAME_BLOCK],moniker=>$H{clm},states=>0xc080).pack('vvv',0,0,0),3];
-$chunks{$H{clm}}=[moniker("Schlie\xa7en",0xff),2];
+$chunks{$H{cl}}=[base(68,sibling=>[$H{bar}|1,SAME_BLOCK],moniker=>$H{clm},accel=>0x0f1b,states=>0xc080).pack('vvv',0,0,0),3];
+$chunks{$H{clm}}=[moniker("Schlie\xa7en",0xfe),2];   # 0xFE = cancel button: ESC closes the help (as in the BeispielApp)
 # view: grows with the window (max 10000 like the GeoManager folder views,
 # hints 0x4015/0x4014 expand to the parent)
 my $vh=0x4c;
@@ -97,7 +133,56 @@ $chunks{$vh}=[pack('v4',0x4015,4,0x4014,4),2];
 # GeoManager
 $chunks{$em}=[base(80,sibling=>[$hm,SAME_BLOCK],child=>[0x24,0x100b],moniker=>$em_m,hints=>$em_hints).pack('C',2),3];
 $chunks{$em_m}=[moniker('Bearbeiten',0),2]; $chunks{$em_hints}=[pack('vv',0x4005,4),2];
-my $count=($H{clm}+2-0x20)/2; $count++ if $count%2;
+# ---- "Info über PDF-Betrachter" (as the BeispielApp 2.4) ----
+# GenSummons (84) in an invisible group (attribute 0x0C) under the primary;
+# inside a GenView of fixed size info_w x info_h whose output is the process
+# (app/info.inc draws name, version, logo, text, copyright centred) and a
+# reply bar with "OK" (default button; state 0x80 closes, message 0x0C04 to
+# the process; moniker byte 0xFE = cancel button, so ESC closes; accelerator
+# 0x0F1B as well)
+my %I=(grp=>0x74,dlg=>0x76,dlg_m=>0x78,dlg_h=>0x7a,view=>0x7c,bar=>0x7e,bar_h=>0x80,ok=>0x82,ok_m=>0x84,ok_h=>0x86);
+$chunks{$I{grp}}=[base(80,sibling=>[$primary_h|1,SAME_BLOCK],child=>[$I{dlg},SAME_BLOCK]).pack('C',0x0c),3];
+$chunks{$I{dlg}}=[base(84,sibling=>[$I{grp}|1,SAME_BLOCK],child=>[$I{view},SAME_BLOCK],moniker=>$I{dlg_m},hints=>$I{dlg_h}).pack('C12',0x62,(0)x10,0x80),3];
+$chunks{$I{dlg_m}}=[moniker("Info \x9fber PDF-Betrachter",0xff),2];
+$chunks{$I{dlg_h}}=[pack('v4',0x401d,4,0x402a,4),2];
+{ my $v=base(75,sibling=>[$I{bar},SAME_BLOCK]); $v.="\0" x (71-length($v));
+  my %f=(0x20=>1,0x24=>1,0x2a=>15,0x2e=>0x8000,0x32=>$iw,0x34=>$ih,0x36=>$iw,0x38=>$ih,0x3a=>10,0x3c=>10,0x3e=>20,0x40=>15,0x44=>0x1000);
+  set16(\$v,$_,$f{$_}) for keys %f; substr($v,0x46,1)=pack('C',1); $chunks{$I{view}}=[$v,7]; }
+$chunks{$I{bar}}=[base(80,sibling=>[$I{dlg}|1,SAME_BLOCK],child=>[$I{ok},SAME_BLOCK],hints=>$I{bar_h}).pack('C',0x02),3];
+$chunks{$I{bar_h}}=[pack('vv',0x4042,4),2];
+$chunks{$I{ok}}=[base(68,sibling=>[$I{bar}|1,SAME_BLOCK],moniker=>$I{ok_m},accel=>0x0f1b,hints=>$I{ok_h},states=>0xc080).pack('vvv',0,0x1000,0x0c04),7];
+$chunks{$I{ok_m}}=[moniker('OK',0xfe),2];
+$chunks{$I{ok_h}}=[pack('vv',0x4003,4),2];
+# ---- "PDF-Dokument zum Öffnen wählen": the standard file selector ----
+# Laid out as the open dialog of the GeoWorks Viewer (WORLD\VIEWER.GEO,
+# resource 26): GenSummons (84, attributes 0x6A ... 0x40) in the invisible
+# group, hints 0x4200 / 0x402A / 0x4041 (0x38,0x10); GenGlyph (81) as the
+# title line; GenFileSelector (99, 225 bytes, hint 0x401F) with the search
+# flags 0xD018 (folders, DOS files, GEOS data files), the file mask *.PDF and
+# the action message 0x0C00 to the process; reply bar (attribute 0x82) with
+# "Öffnen" (default, 0x0C00 to the process) and "Abbruch" (0xFE = ESC,
+# state 0x80 closes)
+my %O=(dlg=>0x88,glyph=>0x8a,glyph_m=>0x8c,dlg_h=>0x8e,fs=>0x90,fs_h=>0x92,bar=>0x96,bar_h=>0x98,open=>0x9a,open_m=>0x9c,open_h=>0x9e,cancel=>0xa0,cancel_m=>0xa2);
+$chunks{$I{dlg}}[0]=base(84,sibling=>[$O{dlg},SAME_BLOCK],child=>[$I{view},SAME_BLOCK],moniker=>$I{dlg_m},hints=>$I{dlg_h}).pack('C12',0x62,(0)x10,0x80);
+$chunks{$O{dlg}}=[base(84,sibling=>[$I{grp}|1,SAME_BLOCK],child=>[$O{glyph},SAME_BLOCK],hints=>$O{dlg_h}).pack('C12',0x6a,(0)x10,0x40),3];
+$chunks{$O{dlg_h}}=[pack('v6',0x4200,4,0x402a,4,0x4041,8).pack('v2',0x38,0x10),2];
+$chunks{$O{glyph}}=[base(81,sibling=>[$O{fs},SAME_BLOCK],moniker=>$O{glyph_m}).pack('v',0),3];
+$chunks{$O{glyph_m}}=[moniker("PDF-Dokument zum \x85ffnen w\x8ahlen",0xff),2];
+{ my $f=base(99,sibling=>[$O{bar},SAME_BLOCK],hints=>$O{fs_h}); $f.="\0" x (225-length($f));
+  substr($f,0xb6,2)=pack('v',0xd018);              # search flags (as Viewer / Notepad)
+  substr($f,0xc8,1)=pack('C',0x31);                 # as in the Viewer
+  substr($f,0xc9,6)=pack('vvv',0,0x1000,0x0c00);    # action: process, 0x0C00
+  substr($f,0xcf,6)="*.PDF\0";                     # file mask
+  $chunks{$O{fs}}=[$f,3]; }
+$chunks{$O{fs_h}}=[pack('vv',0x401f,4),2];
+$chunks{$O{bar}}=[base(80,sibling=>[$O{dlg}|1,SAME_BLOCK],child=>[$O{open},SAME_BLOCK],hints=>$O{bar_h}).pack('C',0x82),3];
+$chunks{$O{bar_h}}=[pack('vv',0x4042,4),2];
+$chunks{$O{open}}=[base(68,sibling=>[$O{cancel},SAME_BLOCK],moniker=>$O{open_m},hints=>$O{open_h}).pack('vvv',0,0x1000,0x0c00),7];
+$chunks{$O{open_m}}=[moniker("\x85ffnen",0),2];
+$chunks{$O{open_h}}=[pack('vv',0x4003,4),2];
+$chunks{$O{cancel}}=[base(68,sibling=>[$O{bar}|1,SAME_BLOCK],moniker=>$O{cancel_m},accel=>0x0f1b,states=>0xc080).pack('vvv',0,0,0),7];
+$chunks{$O{cancel_m}}=[moniker('Abbruch',0xfe),2];
+my $count=(0xc4+2-0x20)/2; $count++ if $count%2;
 $res[3]{data}=object_block(3,\%chunks,$count);
 my @menu_items=(@items,1,1);
 

@@ -1,6 +1,6 @@
 # Dossier: PDF-Betrachter für GeoWorks Ensemble 1.2
 
-Stand: 7. Dezember 2026, Version 0.19
+Stand: 7. Dezember 2026, Version 1.0
 
 ## 1. Worum es geht
 
@@ -318,6 +318,7 @@ python3 tools/dl2png.py out/x-0.dl out/x.png
 | 0.13 | Hilfe im Stil der GeoWorks-Hilfefenster (Titel, Textseite, Bildlaufleiste, Knöpfe) |
 | 0.14 | Text kopieren (Bearbeiten / Text der Seite), weniger gesperrter Speicher, Dateiname in der Statuszeile, Doppelklick in der Dateiauswahl, Mausrad |
 | 0.15 | Große Type3-Schriften des PDF-Druckertreibers (z. B. FetteFraktur) werden gefunden und gezeichnet, Umlaute und Zeichen ab 80h richtig, Währungszeichen DBh; Hilfe als echtes Hilfefenster wie in GeoZeit |
+| 1.0 | Erste fertige Version: alles aus 0.13–0.19; der Öffnen-Dialog beginnt in GEOWORKS\DOCUMENT bzw. im Ordner des aus dem GeoManager geöffneten Dokuments (0x4203 = Pfad setzen, CX:DX Pfad, BP Laufwerk; MOTIF-Handler OLFileSelector 31:0247) |
 | 0.19 | Fenster wie GeoWrite: GenView scrollt selbst (Attribute 0xF830/0x8080 wie GeoDraw, Dokumentgröße per 0x421F CX×DX), Knopfleiste (Hint 0x402B: Kinder nebeneinander, 0x402A untereinander) mit einzeiliger GenText-Statuszeile (Hints 0x4012/0x420C) und GenTriggern (alle 0x0C06, Unterscheidung über DX = Chunk), Seite mit Schatten auf 50-%-Raster (GrSetAreaMask 57); eigene Statuszeile, Knöpfe, Bildlaufleisten und Mausbehandlung entfallen |
 | 0.18 | Datei / Öffnen mit dem Standard-Dateiauswahldialog von GeoWorks (GenFileSelector, UI-Klasse 99, aufgebaut wie im Viewer: Maske *.PDF, Suchflags 0xD018, Aktion 0x0C00 an den Prozess; Nachrichten 0x4200 Eintrag, 0x421A öffnen, 0x4202 Pfad + Laufwerk, 0x4200 Name des Eintrags (36 Byte; 0x4206 ist der Datenträgername), 0x419B Dialog schließen); die eigene Dateiliste entfällt |
 | 0.17 | „Info über PDF-Betrachter“ als zentriertes Fenster (GenSummons mit eigener Zeichenfläche wie in der BeispielApp 2.4: Name, Version, JME-Logo, Funktionen, Copyright, jede Zeile über die Berkeley-Breiten zentriert); Info und Hilfe schließen mit ESC (Moniker-Byte 0xFE, Kürzel 0x0F1B) |

@@ -3306,6 +3306,9 @@ startup:
  call detect_tc
  ; started by a click on a PDF file?
  call open_launch
+ pushf
+ call od_setpath                  ; open dialog: DOCUMENT or that folder
+ popf
  jc .list
  ret
 .list:

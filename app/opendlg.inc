@@ -53,6 +53,65 @@ od_fscall:
  pop si
  ret
 
+; folder the selector starts in (once, at the start): the folder of a
+; document opened from GeoManager, else GEOWORKS\DOCUMENT.
+; 0x4203 = set path: CX:DX path (104 bytes, as 0x4202 returns it), BP = disk
+; handle (MOTIF.GEO, OLFileSelector handler 31:0247)
+od_setpath:
+ push bp
+ mov es,[V_LSEG]
+ cmp byte [es:L_DIRSET],0
+ je .doc
+ mov dx,L_DIR
+ mov bp,[V_DISK]
+ jmp short .set
+.doc:
+ KCALL 73                         ; FilePushDir
+ mov ax,0                         ; SP_TOP: the GEOWORKS directory
+ KCALL 76                         ; FileSetStandardPath
+ push ds
+ mov ds,[V_LSEG]
+ mov si,L_CUR
+ mov byte [si],0
+ mov cx,100
+ KCALL 75                         ; FileGetCurrentPath DS:SI -> BX disk
+ pop ds
+ pushf
+ push bx
+ KCALL 74                         ; FilePopDir
+ pop bp
+ popf
+ jc .r
+ mov es,[V_LSEG]
+ mov di,L_CUR
+.e:
+ cmp byte [es:di],0
+ je .e2
+ inc di
+ jmp .e
+.e2:
+ cmp di,L_CUR
+ je .e3
+ cmp byte [es:di-1],'\'
+ jne .e3
+ dec di
+.e3:
+ mov si,s_docdir                  ; "\DOCUMENT"
+.e4:
+ mov al,[cs:si]
+ stosb
+ inc si
+ or al,al
+ jnz .e4
+ mov dx,L_CUR
+.set:
+ mov cx,[V_LSEG]
+ mov ax,0x4203
+ call od_fscall
+.r:
+ pop bp
+ ret
+
 ; open the dialog (start without a document)
 od_initiate:
  push bx

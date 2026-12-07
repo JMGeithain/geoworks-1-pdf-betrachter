@@ -1,4 +1,4 @@
-PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.19b
+PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Version 1.0
 
 Installation (GeoWorks vorher sauber beenden):
   PDFCORE.GEO  ->  GEOWORKS\SYSTEM
@@ -39,6 +39,10 @@ PDF-Dateien per Doppelklick im GeoManager oeffnen:
   Der erste Eintrag ist das Symbol, der zweite das Programm, das
   startet. PDFVIEW.GEO muss in WORLD liegen. Danach GeoWorks neu
   starten. Der PDF-Betrachter sollte vorher geschlossen sein.
+
+Neu in 1.0: Der Oeffnen-Dialog beginnt im Ordner GEOWORKS\DOCUMENT (oder im
+  Ordner des Dokuments, das per Doppelklick im GeoManager geoeffnet wurde).
+  Die Knoepfe stehen nebeneinander in der Leiste ueber der Seite.
 
 Neu in 0.19: Das Fenster sieht aus wie in GeoWrite: echte Motif-
   Bildlaufleisten (Scrollen ohne Flackern), eine Leiste mit Statuszeile und

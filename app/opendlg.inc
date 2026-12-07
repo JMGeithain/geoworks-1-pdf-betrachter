@@ -15,8 +15,9 @@
 ;   - from the selector: BP = entry flags; 0x2000 = opened (double click or
 ;     the button above), 0xC000 = not a file (folder, disk)
 ;     -> 0x4202 path (104 bytes, BP = disk handle), 0x4200 name of the
-;        entry (36 bytes; 0x4206 is the volume name), set the folder, open
-;        the file, dismiss the dialog
+;        entry (36 bytes; 0x4206 is the volume name), dismiss the dialog and
+;        queue 0x0C00 with CX = DX = 0xFFFF to ourselves
+;   - CX = DX = 0xFFFF: set the folder, open the file, render
 ; (messages read from the UI's GenFileSelector method table and from the
 ; way the GeoWorks Viewer drives its selector)
 ; ----------------------------------------------------------------------
@@ -71,6 +72,12 @@ od_initiate:
 open_sel:
  cmp word [V_INIT],0
  je .r
+ cmp cx,0xffff                    ; queued by ourselves: open L_FULL now
+ jne .notq
+ cmp dx,0xffff
+ jne .notq
+ jmp .doopen
+.notq:
  push cx
  push dx
  call od_obj
@@ -137,6 +144,21 @@ open_sel:
 .ce:
  mov byte [es:di],0
  add sp,40
+ ; close the dialog, then open the file from our own queue: the selector
+ ; may be waiting for this handler, so no rendering here (0.18b froze)
+ call od_obj
+ mov si,OD_DLG
+ mov ax,0x419b                    ; dismiss (as the Viewer after opening)
+ xor di,di
+ KCALL 169
+ KCALL 149                        ; GeodeGetProcessHandle -> BX
+ mov ax,0x0c00
+ mov cx,0xffff
+ mov dx,0xffff
+ mov di,0x4000                    ; force queue
+ KCALL 169
+ retf
+.doopen:
  ; current folder = the selector's disk and folder
  push ds
  mov bx,[V_DISK]
@@ -155,13 +177,6 @@ open_sel:
  mov es,[V_LSEG]
  call try_open                    ; ES:L_FULL -> AX handle
  jc .err
- push ax
- call od_obj                      ; close the dialog
- mov si,OD_DLG
- mov ax,0x419b                    ; dismiss (as the Viewer after opening)
- xor di,di
- KCALL 169
- pop ax
  mov word [V_MODE],0
  call open_doc
  call repaint

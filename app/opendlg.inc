@@ -14,8 +14,9 @@
 ;        entered, a file comes back as below
 ;   - from the selector: BP = entry flags; 0x2000 = opened (double click or
 ;     the button above), 0xC000 = not a file (folder, disk)
-;     -> 0x4202 path (104 bytes, BP = disk handle), 0x4206 file name
-;        (12 bytes), set the folder, open the file, dismiss the dialog
+;     -> 0x4202 path (104 bytes, BP = disk handle), 0x4200 name of the
+;        entry (36 bytes; 0x4206 is the volume name), set the folder, open
+;        the file, dismiss the dialog
 ; (messages read from the UI's GenFileSelector method table and from the
 ; way the GeoWorks Viewer drives its selector)
 ; ----------------------------------------------------------------------
@@ -102,14 +103,14 @@ open_sel:
  mov es,[V_LSEG]
  mov byte [es:L_DIR+104],0
  mov byte [es:L_DIRSET],1
- ; file name (12 bytes) behind it in L_FULL
- sub sp,16
- mov ax,0x4206
+ ; name of the selected entry (36 bytes; 0x4206 would be the volume name)
+ sub sp,40
+ mov ax,0x4200
  mov cx,ss
  mov dx,sp
  call od_fscall
  mov si,sp
- mov byte [ss:si+12],0
+ mov byte [ss:si+36],0
  mov es,[V_LSEG]
  mov di,L_FULL
  push ds
@@ -135,7 +136,7 @@ open_sel:
  jmp .cn
 .ce:
  mov byte [es:di],0
- add sp,16
+ add sp,40
  ; current folder = the selector's disk and folder
  push ds
  mov bx,[V_DISK]

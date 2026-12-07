@@ -10,8 +10,10 @@ def hook(mu, o):
         ax, cx, dx, si = R(UC_X86_REG_AX), R(UC_X86_REG_CX), R(UC_X86_REG_DX), R(UC_X86_REG_SI)
         log.append((hex(ax), hex(si), hex(cx), hex(dx)))
         if ax == 0x4202: g.wr(cx, dx, b'\\GEOWORKS\\DOCUMENT\\PDF\0'.ljust(104, b'\0')); g.setreg(UC_X86_REG_BP, 0x0123)
-        if ax == 0x4206: g.wr(cx, dx, b'CALLALIL.PDF')
-        if ax == 0x4200: g.setreg(UC_X86_REG_BP, 0x0000)
+        if ax == 0x4206: g.wr(cx, dx, b'C_DRIVE\0')
+        if ax == 0x4200:
+            g.setreg(UC_X86_REG_BP, 0x0000)
+            if cx: g.wr(cx, dx, b'AUTOGUTH.PDF'.ljust(36, b'\0'))
         g.cf(False); return
     if o == 51: log.append(('setpath', hex(R(UC_X86_REG_BX)), g.cstr(R(UC_X86_REG_DS), R(UC_X86_REG_DX)))); g.cf(False); return
     if o == 52: log.append(('open', g.cstr(R(UC_X86_REG_DS), R(UC_X86_REG_DX)))); g.setreg(UC_X86_REG_AX, 2); g.cf(True); return

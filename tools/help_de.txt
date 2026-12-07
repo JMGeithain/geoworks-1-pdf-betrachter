@@ -20,16 +20,13 @@ T Mit dem passenden Eintrag in der GEOS.INI öffnet ein Doppelklick auf eine
 T PDF-Datei im GeoManager den Betrachter direkt (siehe LIESMICH.TXT).
 
 H BLÄTTERN UND ZOOM
-T Die Knöpfe oben rechts: Erste, Zurück, Weiter und Letzte Seite, dazu
-T – und + für den Zoom.
-B Bildlaufleisten: die Pfeile schieben, ein Klick in die Leiste springt dorthin.
-B Mausrad: schiebt die Seite nach oben oder unten.
+T Die Leiste über der Seite zeigt Datei, Seite und Zoom und hat die Knöpfe
+T Erste, Zurück, Weiter und Letzte Seite, dazu – und + für den Zoom.
+B Bildlaufleisten und Mausrad schieben die Seite wie in GeoWrite.
 S Tasten (Ziffernblock):
-B 9 und 3: Bild auf und Bild ab, am Seitenende geht es zur nächsten Seite.
-B 8, 2, 4 und 6: Seite schieben.
+B 9 und 3: vorige und nächste Seite (auch n, p und Leertaste).
 B 7 und 1: erste und letzte Seite.
 B + und –: Zoom.
-B Leertaste wie Bild ab, n und p Seite vor und zurück, j und k schieben.
 
 H FARBEN
 T Mit 64K-, 32K- oder TrueColor-Bildschirmtreibern erscheinen Text, Flächen

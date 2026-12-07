@@ -90,7 +90,8 @@
 %define L_PK      (L_XSEG+86)               ; printing: page counter
 %define L_PN      (L_XSEG+88)               ; pages to print
 %define L_EXTP    (L_XSEG+90)               ; NEXT far pointers for pdf_set_ext
-%define L_SIZE    (L_XSEG+90+4*NEXT)
+%define L_MSG2    (L_XSEG+90+4*NEXT)        ; status line as last sent (64)
+%define L_SIZE    (L_XSEG+154+4*NEXT)
 %define PC_CHUNK  0x3c                      ; PrintControl chunk in resource 3 (postbuild.pl)
 %define MAX_PRINT 70                        ; pages per print job (70 * A4 < 64K points)
 %define XREF_SIZE 40000                     ; 10000 object entries (PDF 1.5 xref streams)
@@ -103,7 +104,18 @@
 %define V_ALB     0xF0      ; segment of the copied launch data, 0 = none
 ; ---- page text dialog (resource TX_RES, built by postbuild.pl) ----
 %define V_TXP     0xF2      ; page whose text the dialog holds + 1, 0 = none
-%define V_MBP     0xF4      ; BP of the last mouse press (0x40 = double click)
+%define V_PX      0xF4      ; left edge of the page in the view's document
+%define V_DW      0xFA      ; document size last given to the view
+%define V_DH      0xFC
+%define V_DPG     0xFE      ; page for which it was given (+1; new page: top)
+%define PG_M      12        ; patterned margin around the page
+%define TB_STAT   0xA6      ; status line (GenText) in the button bar
+%define TB_FIRST  0xAC      ; buttons of the bar (chunks, see postbuild.pl)
+%define TB_PREV   0xB0
+%define TB_NEXT   0xB4
+%define TB_LAST   0xB8
+%define TB_ZOUT   0xBC
+%define TB_ZIN    0xC0
 %define V_INFO    0xF6      ; 1 = dialog "Info über PDF-Betrachter" open
 %define V_IWTAB   0xF8      ; width table of the current info font
 %define TX_RES    11        ; object block of the dialog "Text der Seite"
@@ -115,7 +127,7 @@
 %define S_PATH    2         ; ALB 0xA1: folder of the document
 %define S_NAME    0x6a      ; ALB 0x109: document name
 %define S_HAN     0xfe      ; handle of the copy
-%define SB        15        ; scroll bar thickness
+%define SB        0         ; the view's own Motif scroll bars
 ; scratch for 3D drawing (the open-attempt codes at 0xF0 are no longer needed)
 %define B_L       0xE0
 %define B_T       0xE2
@@ -137,7 +149,7 @@
 %define DL_HDR    48        ; display list block: header, then records
 %define NEXT      1         ; external image blocks (DL_SIZE each, per page)
 %define BAR_H     18        ; status bar height in pixels
-%define VIEW_TOP  BAR_H
+%define VIEW_TOP  0         ; no own status bar any more (button bar above)
 
 ; DL block header fields (block offsets)
 %define H_SX      0
@@ -167,7 +179,7 @@ G1_METHOD 0x0a03, app_close
 G1_METHOD 0x0057, w_view_closed
 G1_METHOD 0x0049, w_view_exposed
 G1_METHOD 0x007b, w_kbd_char
-G1_METHOD 0x00c3, w_mouse_select
+G1_METHOD 0x0c06, w_tool_btn       ; buttons of the bar
 G1_METHOD 0x0c00, w_open_sel        ; file selector / its Öffnen button
 G1_METHOD 0x0c01, w_menu_close
 G1_METHOD 0x0c02, w_menu_print
@@ -197,7 +209,7 @@ w_%1:
 DLWRAP view_closed
 DLWRAP view_exposed
 DLWRAP kbd_char
-DLWRAP mouse_select
+DLWRAP tool_btn
 DLWRAP open_sel
 DLWRAP menu_close
 DLWRAP menu_print
@@ -370,42 +382,6 @@ view_exposed:
  call paint
  KCALL 447                        ; GrEndUpdate
  KCALL 212                        ; GrDestroyState
- ; the view scrolled by itself: the rest of the window still shows the
- ; old picture moved, so paint everything once more
- cmp word [V_LSEG],0
- je .r
- mov es,[V_LSEG]
- mov ax,[es:L_OX]
- mov bx,[es:L_OY]
- cmp ax,[es:L_POX]
- jne .moved
- cmp bx,[es:L_POY]
- je .r
-.moved:
- ; the GenView scrolled by itself (mouse wheel): turn the vertical move
- ; into Bild ab / Bild auf, in the page and in the file list
- mov cx,bx
- sub cx,[es:L_POY]
- mov [es:L_POX],ax
- mov [es:L_POY],bx
- cmp word [V_MODE],0
- je .wheel
- cmp word [V_MODE],1
- jne .rep
-.wheel:
- or cx,cx
- jz .rep
- mov cx,0xff97                    ; CS_CONTROL + VC_NEXT (Bild ab)
- jg .key
- mov cx,0xff96                    ; VC_PREVIOUS (Bild auf)
-.key:
- xor dx,dx
- push cs
- call kbd_char
- jmp short .r
-.rep:
- call repaint
-.r:
  retf
 
 ; redraw outside an exposed event (after a key press)
@@ -459,22 +435,122 @@ get_bounds:
  inc dx
  mov [V_FW],cx
  mov [V_FH],dx
- sub cx,SB                        ; page area leaves room for the bars
- sub dx,SB
  mov [V_VW],cx
  mov [V_VH],dx
+ ; the view scrolls by itself (Motif scroll bars): the visible corner is
+ ; the scroll position; the page lies at (V_PX, PG_M) in the document
+ push ax
+ push bx
+ call doc_size
+ pop bx
+ pop ax
+ sub ax,[V_PX]
+ mov [V_SX],ax
+ sub bx,PG_M
+ mov [V_SY],bx
+ ret
+
+; document size of the view: page plus margins, at least the window;
+; tells the view when it changed (0x421F, CX x DX, as GeoDraw) and, on a new
+; page, first a document of height 1 so that the view starts at the top
+doc_size:
+ push di
+ mov cx,[V_VW]
+ mov dx,[V_VH]
+ mov word [V_PX],PG_M
+ cmp word [V_MODE],0
+ jne .have
+ cmp word [V_NPAGES],0
+ je .have
+ cmp word [V_ERR],0
+ jne .have
+ mov ax,[V_PW]
+ add ax,2*PG_M
+ cmp ax,cx
+ jbe .w
+ mov cx,ax
+.w:
+ mov ax,cx                        ; centre the page across
+ sub ax,[V_PW]
+ shr ax,1
+ mov [V_PX],ax
+ mov ax,[V_PH]
+ add ax,2*PG_M
+ cmp ax,dx
+ jbe .have
+ mov dx,ax
+.have:
+ mov ax,[V_PAGE]
+ inc ax
+ cmp ax,[V_DPG]
+ je .same
+ mov [V_DPG],ax
+ push cx
+ push dx
+ mov dx,1                         ; new page: back to the top
+ call view_docsize
+ pop dx
+ pop cx
+ jmp short .send
+.same:
+ cmp cx,[V_DW]
+ jne .send
+ cmp dx,[V_DH]
+ je .r
+.send:
+ call view_docsize
+.r:
+ pop di
+ ret
+
+; CX x DX -> document size of the page view (queued message)
+view_docsize:
+ mov [V_DW],cx
+ mov [V_DH],dx
+ push bx
+ push si
+ push bp
+ push cx
+ push dx
+ mov bx,3
+ KCALL 150                        ; GeodeGetResourceHandle
+ pop dx
+ pop cx
+ mov si,0x28                      ; the view
+ xor bp,bp
+ mov ax,0x421f
+ xor di,di                        ; send
+ KCALL 169
+ pop bp
+ pop si
+ pop bx
  ret
 
 ; DI = gstate, DS = dgroup
 paint:
- ; grey desk
- mov ax,8
+ ; desk as in GeoWrite: white with a 50 % black pattern
+ mov ax,15
  call set_area
  xor ax,ax
- mov bx,VIEW_TOP
+ xor bx,bx
  mov cx,[V_VW]
  mov dx,[V_VH]
  call fill
+ xor ax,ax
+ call set_area
+ push di
+ mov al,57                        ; SDM_50
+ KCALL 356                        ; GrSetAreaMask
+ pop di
+ xor ax,ax
+ xor bx,bx
+ mov cx,[V_VW]
+ mov dx,[V_VH]
+ call fill
+ push di
+ mov al,25                        ; SDM_100
+ KCALL 356
+ pop di
  cmp word [V_MODE],0
  je .pagemode
  cmp word [V_MODE],1
@@ -483,11 +559,10 @@ paint:
 .textpage:
  jmp .bar
 .pagemode:
- call clamp_scroll
  cmp word [V_ERR],0
  jne .error
- ; white page
- mov ax,15
+ ; black shadow, black frame, white page
+ xor ax,ax
  call set_area
  xor ax,ax
  sub ax,[V_SX]
@@ -497,6 +572,34 @@ paint:
  add cx,[V_PW]
  mov dx,bx
  add dx,[V_PH]
+ push ax
+ push bx
+ push cx
+ push dx
+ add ax,4
+ add bx,4
+ add cx,4
+ add dx,4
+ call fill
+ pop dx
+ pop cx
+ pop bx
+ pop ax
+ push ax
+ push bx
+ push cx
+ push dx
+ dec ax
+ dec bx
+ inc cx
+ inc dx
+ call fill
+ mov ax,15
+ call set_area
+ pop dx
+ pop cx
+ pop bx
+ pop ax
  call fill
  call replay
  jmp .bar
@@ -519,8 +622,7 @@ paint:
  call text_ds
  pop ds
 .bar:
- call scroll_bars
- call status_bar
+ call status_bar                  ; status line in the button bar
  ret
 
 ; AL = palette index
@@ -553,25 +655,6 @@ text_ds:
  ret
 
 status_bar:
- mov ax,7
- call set_area
- xor ax,ax
- xor bx,bx
- mov cx,[V_FW]                    ; full width: also the corner above the bar
- mov dx,BAR_H
- call fill
- push di
- mov cx,0x1200                    ; URW Sans
- mov dx,10
- xor ah,ah
- KCALL 366                        ; GrSetFont
- pop di
- push di
- mov ax,0xff00                    ; clear all styles
- KCALL 362                        ; GrSetTextStyle
- pop di
- xor ax,ax
- call set_tcol
  ; build "Seite n / m   Zoom z%   ..."
  cmp word [V_LSEG],0
  je .nomsg
@@ -681,21 +764,43 @@ status_bar:
 .t:
  mov byte [es:di],0
  pop di
- cmp word [V_MODE],0
- jne .show
- cmp word [V_ERR],0
- jne .skip                        ; error text already shown in the view
-.show:
+ ; to the status line of the button bar, when it changed
+ push di
  push ds
  mov ds,[V_LSEG]
  mov si,L_MSG
- mov ax,6
- mov bx,2
- call text_ds
+ mov di,L_MSG2
+ mov cx,63
+.cmp:
+ lodsb
+ cmp al,[es:di]
+ jne .diff
+ inc di
+ or al,al
+ loopnz .cmp
  pop ds
-.skip:
+ pop di
+ ret
+.diff:
+ mov si,L_MSG
+ mov di,L_MSG2
+ mov cx,64
+ rep movsb
+ mov byte [es:L_MSG2+63],0
+ pop ds
+ mov bx,3
+ KCALL 150                        ; GeodeGetResourceHandle
+ mov si,TB_STAT
+ mov dx,[V_LSEG]
+ push bp
+ mov bp,L_MSG2
+ xor cx,cx
+ mov ax,0x2200                    ; replace the text
+ xor di,di                        ; send
+ KCALL 169
+ pop bp
+ pop di
 .nomsg:
- call buttons
  ret
 
 ; copy NUL string CS:SI -> ES:DI (no terminator)
@@ -1557,43 +1662,18 @@ kbd_char:
  je .up
  jmp .super
 .up:
- sub word [V_SY],40
- jmp .redraw
 .down:
- add word [V_SY],40
- jmp .redraw
 .left:
- sub word [V_SX],40
- jmp .redraw
 .right:
- add word [V_SX],40
- jmp .redraw
+ jmp .super                       ; the view scrolls itself
 .pgdn:
- mov ax,[V_VH]
- sub ax,VIEW_TOP+20
- mov bx,[V_SY]
- add bx,[V_VH]
- sub bx,VIEW_TOP
- cmp bx,[V_PH]
- jl .scrolldown
  mov ax,[V_PAGE]
  inc ax
  cmp ax,[V_NPAGES]
  jge .done
  mov [V_PAGE],ax
- mov word [V_SY],0
  jmp .newpage
-.scrolldown:
- add [V_SY],ax
- jmp .redraw
 .pgup:
- cmp word [V_SY],0
- jle .prevpage
- mov ax,[V_VH]
- sub ax,VIEW_TOP+20
- sub [V_SY],ax
- jmp .redraw
-.prevpage:
  mov ax,[V_PAGE]
  or ax,ax
  jz .done
@@ -2068,227 +2148,34 @@ thumb:
 ; ----------------------------------------------------------------------
 ; mouse: CX = x, DX = y. Returns AX = MRF_PROCESSED.
 ; ----------------------------------------------------------------------
-mouse_select:
- mov [V_MBP],bp                   ; ButtonInfo: 0x40 = double press
+; buttons of the bar above the page (method 0x0C06, CX:DX = the button):
+; the same as the keys 7 / 9 / 3 / 1 / - / + of the numeric keypad
+tool_btn:
  cmp word [V_INIT],0
- je .done
- cmp word [V_INFO],1              ; clicks in the info dialog's view
- je .done
- call clr_prdiag
- mov es,[V_LSEG]                  ; document -> window coordinates
- sub cx,[es:L_OX]
- sub dx,[es:L_OY]
- cmp dx,BAR_H
- jge .notbar
- ; status bar buttons
- xor si,si
-.btn:
- cmp si,NBTN
- jae .done
- push cx
- mov ax,si
- call btn_x
- pop cx
- cmp cx,ax
- jl .nextbtn
- add ax,bx
- cmp cx,ax
- jge .nextbtn
- mov ax,si
- push si
- call btn_off
- pop si
- jc .done
- cmp si,0
- je .first
- cmp si,1
- je .prev
- cmp si,2
- je .next
- cmp si,3
- je .last
- cmp si,4
- je .zout
- jmp .zin
-.nextbtn:
- inc si
- jmp .btn
-.first:
- cmp word [V_PAGE],0
- je .done
- mov word [V_PAGE],0
- mov word [V_SY],0
- jmp .new
-.last:
- mov ax,[V_NPAGES]
- dec ax
- cmp ax,[V_PAGE]
- je .done
- mov [V_PAGE],ax
- mov word [V_SY],0
- jmp .new
-.notbar:
+ je .r
  cmp word [V_MODE],0
- je .pageclick
- cmp word [V_MODE],1
- je .listclick
- call leave_page                  ; info: click returns
- jmp .redraw
-.listclick:
- jmp .done                        ; no document: nothing to click
- cmp cx,[V_VW]
- jl .lrow
- cmp word [V_NPDF],0
- je .done
- mov ax,[V_VH]
- sub ax,LIST_Y
- xor bx,bx
- push dx
- xor dx,dx
- mov cx,ROW_H
- div cx
- pop dx
- dec ax                           ; rows per page - 1
- jg .lr
- mov ax,1
-.lr:
- cmp dx,VIEW_TOP+SB
- jl .lpgup
- mov bx,[V_VH]
- sub bx,SB
- cmp dx,bx
- jge .lpgdn
- ; track: selection proportional to the position
- sub dx,VIEW_TOP+SB
- mov ax,[V_NPDF]
- mul dx
- mov cx,[V_VH]
- sub cx,VIEW_TOP+2*SB
- jle .done
- div cx
- jmp .lset
-.lpgup:
- mov bx,[V_LSEL]
- sub bx,ax
- jge .lset2
- xor bx,bx
-.lset2:
- mov ax,bx
- jmp .lset
-.lpgdn:
- add ax,[V_LSEL]
-.lset:
- cmp ax,[V_NPDF]
- jb .lset3
- mov ax,[V_NPDF]
- dec ax
-.lset3:
- mov [V_LSEL],ax
- jmp .redraw
-.lrow:
- cmp dx,LIST_Y
- jl .done
- mov ax,dx
- sub ax,LIST_Y
- xor dx,dx
- mov cx,ROW_H
- div cx
- add ax,[V_LTOP]
- cmp ax,[V_NPDF]
- jae .done
- test word [V_MBP],0x40           ; double click on the marked row: open
- jz .lmark
- cmp ax,[V_LSEL]
- jne .lmark
- call open_selected
- jmp .redraw
-.lmark:                           ; single click: mark only
- mov [V_LSEL],ax
- jmp .redraw
-.pageclick:
- cmp cx,[V_VW]
- jl .notv
- cmp dx,[V_VH]
- jge .done
- ; vertical bar
- cmp dx,VIEW_TOP+SB
- jl .up
- mov ax,[V_VH]
- sub ax,SB
- cmp dx,ax
- jge .down
- ; jump: sy = (y - tracktop) * (PH - visible) / track
- sub dx,VIEW_TOP+SB
- mov ax,[V_PH]
- mov bx,[V_VH]
- sub bx,VIEW_TOP
- sub ax,bx
- jle .done
- mul dx
- mov cx,[V_VH]
- sub cx,VIEW_TOP+2*SB
- div cx
- mov [V_SY],ax
- jmp .redraw
-.notv:
- cmp dx,[V_VH]
- jl .done                         ; click on the page itself: nothing yet
- cmp cx,SB
- jl .left
- mov ax,[V_VW]
- sub ax,SB
- cmp cx,ax
- jge .right
- sub cx,SB
- mov ax,[V_PW]
- sub ax,[V_VW]
- jle .done
- mul cx
- mov cx,[V_VW]
- sub cx,2*SB
- div cx
- mov [V_SX],ax
- jmp .redraw
-.up:
- sub word [V_SY],40
- jmp .redraw
-.down:
- add word [V_SY],40
- jmp .redraw
-.left:
- sub word [V_SX],40
- jmp .redraw
-.right:
- add word [V_SX],40
- jmp .redraw
-.prev:
- mov ax,[V_PAGE]
+ jne .r
+ cmp word [V_NPAGES],0
+ je .r
+ mov si,tb_keys
+.f:
+ mov ax,[cs:si]
  or ax,ax
- jz .done
- dec ax
- mov [V_PAGE],ax
- mov word [V_SY],0
- jmp .new
-.next:
- mov ax,[V_PAGE]
- inc ax
- cmp ax,[V_NPAGES]
- jge .done
- mov [V_PAGE],ax
- mov word [V_SY],0
- jmp .new
-.zin:
- call zoom_in
- jmp .new
-.zout:
- call zoom_out
-.new:
- call render_page
-.redraw:
- call repaint
-.done:
- mov ax,0x8000                    ; MRF_PROCESSED
+ jz .r
+ add si,4
+ cmp ax,dx
+ jne .f
+ mov cx,[cs:si-2]
+ xor dx,dx
+ push cs
+ call kbd_char
+.r:
  retf
+tb_keys: dw TB_FIRST,0xff00+'7', TB_PREV,0xff00+'9', TB_NEXT,0xff00+'3'
+         dw TB_LAST,0xff00+'1', TB_ZOUT,0xff00+'-', TB_ZIN,0xff00+'+', 0
+
+; (clicks into the view: none since 0.19 - bar, scroll bars and file
+; list are GeoWorks objects now)
 
 zoom_in:
  mov ax,[V_ZOOM]
@@ -3622,7 +3509,7 @@ open_doc:
  ; fit page width into the window
  call page_points
  mov ax,[V_VW]
- sub ax,16
+ sub ax,2*PG_M+8                  ; margins and shadow: no scrolling across
  jle .render
  mov cx,[V_PTW]
  or cx,cx

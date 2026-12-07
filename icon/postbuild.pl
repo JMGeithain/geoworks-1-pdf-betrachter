@@ -42,13 +42,35 @@ die "interface block differs from the SDK build - layout assumption broken\n" un
 # Drucken..., Faxen...) both carry it; Motif builds one "Datei" menu from
 # them and adds Verlassen. Hilfe: own menu.
 # GEOS 1 character set: 0x85 = O-umlaut, 0xA7 = sharp s
-my %chunks=($primary_h=>[$primary,3],$title_h=>[text_moniker($title),2]);
+# the primary starts with the button bar (0xA4), then the view
+my $primary2=$primary; substr($primary2,16,4)=pack('vv',0xa4,SAME_BLOCK);
+my %chunks=($primary_h=>[$primary2,3],$title_h=>[text_moniker($title),2]);
 my ($fm,$fm_m,$fm_hints)=(0x2a,0x2c,0x2e);
 # "Öffnen" goes straight to the open dialog (0x4197 = initiate, chunk 0x88)
 my @items=(["\x85ffnen...",0x4197,0x88],["Schlie\xa7en",0x0c01],["Info \x9fber PDF-Betrachter",0x0c03]);
 my ($pc_h,$pc_hints)=(0x3c,0x3e);
 my ($hm,$hm_m,$hm_hints,$ht,$ht_m)=(0x42,0x44,0x46,0x48,0x4a);
-$chunks{$view_h}=[$mkview->([$fm,SAME_BLOCK]),7];
+# the page view scrolls itself with the Motif scroll bars, as in GeoDraw:
+# attributes 0x2E/0x30 as GeoDraw's view (0xF830 / 0x8080), scroll step 20;
+# the process sets the document size (message 0x421F, CX x DX) per page
+{ my $v=$mkview->([$fm,SAME_BLOCK]); set16(\$v,0x2e,0xf830); set16(\$v,0x30,0x8080);
+  set16(\$v,0x3a,20); set16(\$v,0x3c,20); $chunks{$view_h}=[$v,7]; }
+# ---- button bar above the page, as the bars of GeoWrite: status line
+# (one-line GenText, not editable: hints 0x4012 / 0x420C as GeoManager's
+# info fields) and the buttons; all buttons send 0x0C06 with CX:DX = the
+# button, the process tells them apart by the chunk ----
+my %T=(bar=>0xa4,st=>0xa6,st_t=>0xa8,st_h=>0xaa);
+my @tb=(['Erste',0xac],["Zur\x9fck",0xb0],['Weiter',0xb4],['Letzte',0xb8],['-',0xbc],['+',0xc0]);
+$chunks{$T{bar}}=[base(80,sibling=>[$view_h,SAME_BLOCK],child=>[$T{st},SAME_BLOCK]).pack('C',2),3];
+{ my $t=base(86,sibling=>[$tb[0][1],SAME_BLOCK],hints=>$T{st_h})
+    .pack('v',$T{st_t}).pack('H*','00000020000000001a01ffff0000').pack('v',0x0140).pack('H*','0100020f00000000000000');
+  die "status text size\n" unless length($t)==57; $chunks{$T{st}}=[$t,7]; }
+$chunks{$T{st_t}}=["\0",2];
+$chunks{$T{st_h}}=[pack('v4',0x4012,4,0x420c,4),2];
+for my $i (0..$#tb) { my ($l,$c)=@{$tb[$i]};
+  my $sib=$i<$#tb ? [$tb[$i+1][1],SAME_BLOCK] : [$T{bar}|1,SAME_BLOCK];
+  $chunks{$c}=[base(68,sibling=>$sib,moniker=>$c+2).pack('vvv',0,0x1000,0x0c06),7];
+  $chunks{$c+2}=[moniker($l,0xff),2]; }
 $chunks{$fm}=[base(80,sibling=>[$pc_h,SAME_BLOCK],child=>[0x30,SAME_BLOCK],hints=>$fm_hints).pack('C',2),3];
 $chunks{$fm_m}=["\0",2]; $chunks{$fm_hints}=[pack('v8',0x4005,4,0x4047,4,0x4006,4,0x4007,4),2];
 for my $i (0..$#items) {
@@ -147,7 +169,7 @@ $chunks{$O{open_m}}=[moniker("\x85ffnen",0),2];
 $chunks{$O{open_h}}=[pack('vv',0x4003,4),2];
 $chunks{$O{cancel}}=[base(68,sibling=>[$O{bar}|1,SAME_BLOCK],moniker=>$O{cancel_m},accel=>0x0f1b,states=>0xc080).pack('vvv',0,0,0),7];
 $chunks{$O{cancel_m}}=[moniker('Abbruch',0xfe),2];
-my $count=($O{cancel_m}+2-0x20)/2; $count++ if $count%2;
+my $count=(0xc2+2-0x20)/2; $count++ if $count%2;
 $res[3]{data}=object_block(3,\%chunks,$count);
 my @menu_items=(@items,1,1);
 

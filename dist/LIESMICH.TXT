@@ -1,4 +1,4 @@
-PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.18d
+PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.19
 
 Installation (GeoWorks vorher sauber beenden):
   PDFCORE.GEO  ->  GEOWORKS\SYSTEM
@@ -15,15 +15,14 @@ Im Oeffnen-Dialog: Klick markiert, Doppelklick oder "Oeffnen" oeffnet,
 Abbruch oder ESC schliesst ihn.
 
 Maus:
-  Knoepfe oben rechts: Erste, Zurueck, Weiter, Letzte, - und + (Zoom)
-  Scroll-Leisten: Pfeile schieben, Klick in die Leiste springt dorthin
+  Leiste ueber der Seite: Datei, Seite, Zoom und die Knoepfe Erste,
+  Zurueck, Weiter, Letzte, - und + (Zoom)
+  Bildlaufleisten und Mausrad: wie in GeoWrite
 
 Tastatur (Ziffernblock):
-  9 / 3      Bild auf / Bild ab, am Seitenende weiterblaettern
-  8 2 4 6    schieben
+  9 / 3      vorige / naechste Seite (auch p / n und Leertaste)
   7 / 1      erste / letzte Seite
   + / -      Zoom
-  Leertaste, n / p, j / k  wie Bild ab, Seite vor/zurueck, schieben
 
 Bilder: 16 Farben (gerastert), JPEG, Transparenz. Progressive JPEG
 und CMYK-JPEG erscheinen noch als graue Platzhalter.
@@ -40,6 +39,11 @@ PDF-Dateien per Doppelklick im GeoManager oeffnen:
   Der erste Eintrag ist das Symbol, der zweite das Programm, das
   startet. PDFVIEW.GEO muss in WORLD liegen. Danach GeoWorks neu
   starten. Der PDF-Betrachter sollte vorher geschlossen sein.
+
+Neu in 0.19: Das Fenster sieht aus wie in GeoWrite: echte Motif-
+  Bildlaufleisten (Scrollen ohne Flackern), eine Leiste mit Statuszeile und
+  normalen GeoWorks-Knoepfen ueber der Seite, die Seite mit Schatten auf
+  grau gerastertem Grund. Die Ziffernblock-Tasten 8/2/4/6 entfallen.
 
 Neu in 0.18: Datei / Oeffnen zeigt den Standard-Dialog von GeoWorks
   ("PDF-Dokument zum Oeffnen waehlen") mit Laufwerk, Ordnern und allen

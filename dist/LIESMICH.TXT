@@ -40,6 +40,10 @@ PDF-Dateien per Doppelklick im GeoManager oeffnen:
   startet. PDFVIEW.GEO muss in WORLD liegen. Danach GeoWorks neu
   starten. Der PDF-Betrachter sollte vorher geschlossen sein.
 
+Englische Fassung "PDF Viewer": PDFVIEWE.GEO (nach WORLD, Token PDFE),
+  Beschreibung in README.TXT. Sie nutzt dasselbe PDFCORE.GEO und kann
+  neben dem PDF-Betrachter installiert werden.
+
 Neu in 1.0: Der Oeffnen-Dialog beginnt im Ordner GEOWORKS\DOCUMENT (oder im
   Ordner des Dokuments, das per Doppelklick im GeoManager geoeffnet wurde).
   Die Knoepfe stehen nebeneinander in der Leiste ueber der Seite.

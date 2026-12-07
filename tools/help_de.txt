@@ -15,7 +15,6 @@ T Datei / Öffnen zeigt den gewohnten GeoWorks-Dialog zum Öffnen, wie in
 T GeoWrite: Laufwerk, Ordner und alle PDF-Dateien.
 B Ein Klick markiert, Doppelklick oder der Knopf Öffnen öffnet die Datei oder den Ordner.
 B Abbruch oder ESC schließt den Dialog ohne zu öffnen.
-B Esc kehrt zum geöffneten Dokument zurück.
 T Mit dem passenden Eintrag in der GEOS.INI öffnet ein Doppelklick auf eine
 T PDF-Datei im GeoManager den Betrachter direkt (siehe LIESMICH.TXT).
 

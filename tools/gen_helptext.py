@@ -20,6 +20,7 @@ import os, struct, sys
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.join(here, '..')
 CHUNK_CEL, CHUNK_PEL = int(sys.argv[1], 16), int(sys.argv[2], 16)
+LANG = sys.argv[3] if len(sys.argv) > 3 else 'de'   # de or en (help_en.txt)
 
 BERKELEY = 0x0202
 BLACK, BLUE = 0, 1
@@ -30,13 +31,13 @@ elems = [  # (offset, size, colour)
     (0x4e, 12, BLUE), (0x60, 12, BLACK), (0x72, 12, BLACK)]
 P_TITLE, P_HEAD, P_TEXT, P_SHORT, P_BULLET = 0x13, 0x0d, 0x0f, 0x11, 0x12
 
-paras = [(P_TITLE, E_TITLE, 'PDF-Betrachter – Hilfe')]
+paras = [(P_TITLE, E_TITLE, 'PDF Viewer – Help' if LANG == 'en' else 'PDF-Betrachter – Hilfe')]
 cur = None
 def flush():
     global cur
     if cur: paras.append(cur)
     cur = None
-for line in open(os.path.join(here, 'help_de.txt'), encoding='utf-8'):
+for line in open(os.path.join(here, 'help_%s.txt' % LANG), encoding='utf-8'):
     line = line.rstrip('\n')
     if line.startswith('#'): continue
     if not line.strip():

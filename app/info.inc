@@ -199,6 +199,36 @@ inf_center:
  ret
 
 ; size, y (word), text, NUL ... 0
+%ifdef LANG_EN
+t_infolines:
+ db 18
+ dw 6
+ db 'PDF Viewer',0
+ db 12
+ dw 34
+ db 'Version 1.0 for GeoWorks Ensemble 1.*',0
+ db 10
+ dw 136
+ db 'Shows PDF files (PDF 1.0 to 1.7) with text, lines,',0
+ db 10
+ dw 150
+ db 'areas, curves and images (also JPEG and transparency).',0
+ db 10
+ dw 164
+ db 'In true colour with 64K/TrueColor drivers, else 16 colours.',0
+ db 10
+ dw 178
+ db 'Written with the pcgeos-1-sdk-v2 (NASM and Open Watcom).',0
+ db 10
+ dw 192
+ db 'Test files from the FreeGEOS PDF viewer by Jirka Kunze.',0
+ db 12
+ dw 212
+ db '2026 ',0xa9,' by M',0x9a,'llerjaner',0
+ db 12
+ dw 230
+ db 'Johannes M',0x9a,'ller, Syhra',0
+%else
 t_infolines:
  db 18
  dw 6
@@ -227,6 +257,7 @@ t_infolines:
  db 12
  dw 230
  db 'Johannes M',0x9a,'ller, Syhra',0
+%endif
  db 0
 
 %include "berkwidth.inc"

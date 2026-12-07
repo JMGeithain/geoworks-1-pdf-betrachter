@@ -15,7 +15,16 @@ my ($in,$out,$dir,$w,$h,$iw,$ih)=@ARGV; die "usage: postbuild.pl in out icondir 
 sub slurp {open my $f,'<:raw',$_[0] or die "$_[0]: $!"; local $/; <$f>}
 sub set16 {my ($r,$at,$v)=@_; substr($$r,$at,2)=pack('v',$v)}
 sub base {my ($ord,%o)=@_; pack('v14',0x3000,$ord,0,8,0,0,@{$o{sibling}//[0,0]},@{$o{child}//[0,0]},$o{moniker}//0,$o{accel}//0,$o{hints}//0,$o{states}//0xc000)}
-sub moniker {my ($text,$mn)=@_; pack('vvCC',1,0,0,$mn//0xff).$text."\0"}
+# English version "PDF Viewer": PDF_LANG=en (build.sh) translates the monikers
+my %EN=("\x85ffnen..."=>'Open...',"Schlie\xa7en"=>'Close',"Info \x9fber PDF-Betrachter"=>'About PDF Viewer',
+  'Erste'=>'First',"Zur\x9fck"=>'Back','Weiter'=>'Next','Letzte'=>'Last','Hilfe'=>'Help',
+  'Hilfe zum PDF-Betrachter'=>'PDF Viewer Help','Seite hoch'=>'Page up','Seite runter'=>'Page down',
+  'Bearbeiten'=>'Edit',"PDF-Dokument zum \x85ffnen w\x8ahlen"=>'Choose a PDF document to open',
+  "\x85ffnen"=>'Open','Abbruch'=>'Cancel','Text der Seite'=>'Page text','Alles kopieren'=>'Copy all',
+  'Kopieren'=>'Copy');
+my $LANG_EN=($ENV{PDF_LANG}//'') eq 'en';
+sub moniker {my ($text,$mn)=@_; if ($LANG_EN) {die "no English text for '$text'\n" unless exists $EN{$text} || $text=~/^[-+]$|^OK$/; $text=$EN{$text}//$text}
+  pack('vvCC',1,0,0,$mn//0xff).$text."\0"}
 my $g=from_bytes(slurp($in),$in);
 my @res=map {{data=>$_->{data},flags=>$_->{flags},relocations=>[map {[$_->{info},$_->{extra},$_->{offset}]} @{$_->{relocations}}]}} @{$g->{resources}};
 die "expected the 5 ensemble12 resources\n" unless @res==5;

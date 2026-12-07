@@ -1,0 +1,63 @@
+# PDF Viewer help -> real help window (tools/gen_helptext.py en).
+# Lines: "H " heading, "T " text, "B " bullet, "C " continuation of a bullet,
+# "S " highlighted line, empty line = end of paragraph.
+S To move through this help…
+B Use the scroll bar on the right or the buttons Page up and Page down at the bottom of the window.
+
+H OVERVIEW
+T The PDF Viewer shows PDF files (PDF 1.0 to 1.7) with text, lines, areas,
+T curves and images, including JPEG images and transparency.
+T Pages can be zoomed, scrolled, printed and faxed.
+
+H OPENING FILES
+T File / Open shows the usual GeoWorks dialog for opening files, as in
+T GeoWrite: drive, folders and all PDF files. It starts in DOCUMENT.
+B A click selects, a double click or the Open button opens the file or folder.
+B Cancel or ESC closes the dialog without opening anything.
+T With the matching entry in GEOS.INI a double click on a PDF file in
+T GeoManager starts the viewer directly (see README.TXT).
+
+H PAGES AND ZOOM
+T The bar above the page shows file, page and zoom and has the buttons
+T First, Back, Next and Last page, and – and + for the zoom.
+B Scroll bars and mouse wheel move the page as in GeoWrite.
+S Keys (numeric keypad):
+B 9 and 3: previous and next page (also n, p and space bar).
+B 7 and 1: first and last page.
+B + and –: zoom.
+
+H COLOURS
+T With 64K, 32K or TrueColor screen drivers text, areas and images appear
+T in their real colours. The viewer recognises the driver at start-up from
+T the device entry in the section [screen 0] of GEOS.INI.
+B Key e: true colour on or off.
+B The status line shows True colour or 16 colours.
+T With 16-colour drivers colours and images are dithered to the 16 GeoWorks
+T colours.
+
+H FONTS
+T The 14 standard fonts of PDF files appear in the matching GeoWorks fonts.
+T Umlauts, ß and the euro sign are converted to the GeoWorks character set.
+T Fonts embedded by the GeoWorks PDF printer driver (for example Fraktur or
+T script fonts) are drawn in their own shapes. Only on pages with very much
+T text small text appears in a substitute font.
+
+H PRINTING AND FAXING
+T File / Print opens the usual GeoWorks print dialog. All pages are printed
+T (up to 70), fitted into the printable area of the paper.
+T File / Fax sends the document through the fax driver.
+
+H COPYING TEXT
+T Edit / Page text shows the text of the current page in a window. Text
+T can be selected there with the mouse.
+B Copy puts the selected text on the clipboard.
+B Copy all puts the whole page text on the clipboard.
+T Then paste it, for example in GeoWrite or Notepad, with Edit / Paste.
+T The window may stay open; it follows when you turn pages.
+
+H LIMITS
+B Encrypted PDF files cannot be opened.
+B Progressive JPEG and CMYK JPEG images appear as grey areas.
+B Embedded TrueType fonts are replaced by GeoWorks fonts.
+B Text in columns is copied in the order of the PDF file.
+B Very large images are drawn more coarsely when memory runs short.

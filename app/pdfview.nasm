@@ -11,6 +11,7 @@
 ;
 ; Version 1 opens DOCUMENT\TEST.PDF (directory listing follows once the
 ; FileEnum ordinal of the German 1.2.8 kernel is confirmed).
+%include "lang.inc"           ; LANG_EN or nothing (build.sh)
 %include "ensemble12.inc"
 %define PROCESS_CLASS 0x40
 
@@ -835,15 +836,47 @@ put_num:
  jnz .out
  ret
 
+%ifdef LANG_EN
+s_page:  db 'Page ',0
+%else
 s_page:  db 'Seite ',0
+%endif
+%ifdef LANG_EN
+s_lstat: db 'No document - File / Open chooses a PDF document',0
+%else
 s_lstat: db 'Kein Dokument - Datei / ',0x85,'ffnen w',0x8a,'hlt ein PDF-Dokument',0
+%endif
+%ifdef LANG_EN
+s_istat: db 'Click or key: back',0
+%else
 s_istat: db 'Klick oder Taste: zur',0x9f,'ck',0
+%endif
 s_of:    db '/',0
+%ifdef LANG_EN
 s_zoom:  db '  Zoom ',0
+%else
+s_zoom:  db '  Zoom ',0
+%endif
+%ifdef LANG_EN
+s_tc1:   db '  True colour',0
+%else
 s_tc1:   db '  Echtfarben',0
+%endif
+%ifdef LANG_EN
+s_tc0:   db '  16 colours (',0
+%else
 s_tc0:   db '  16 Farben (',0
+%endif
+%ifdef LANG_EN
+s_help:  db 'Keypad: 9/3 page  8/2/4/6 scroll  +/- zoom',0
+%else
 s_help:  db 'Ziffernblock: 9/3 Seite  8/2/4/6 schieben  +/- Zoom',0
+%endif
+%ifdef LANG_EN
+s_trunc: db '  (truncated)',0
+%else
 s_trunc: db '  (gekuerzt)',0
+%endif
 
 ; ----------------------------------------------------------------------
 ; replay the display list. DI = gstate, DS = dgroup on entry and exit.
@@ -1737,10 +1770,17 @@ NBTN equ 6
 btn_w:   dw 38, 46, 42, 40, 18, 18
 btn_gap: dw 2, 2, 2, 10, 2, 0          ; space after each button
 btn_lbl: dw s_b0, s_b1, s_b2, s_b3, s_b4, s_b5
+%ifdef LANG_EN
+s_b0: db 'First',0
+s_b1: db 'Back',0
+s_b2: db 'Next',0
+s_b3: db 'Last',0
+%else
 s_b0: db 'Erste',0
 s_b1: db 'Zur',0x9f,'ck',0             ; GEOS character set: 0x9F = u-umlaut
 s_b2: db 'Weiter',0
 s_b3: db 'Letzte',0
+%endif
 s_b4: db '-',0
 s_b5: db '+',0
 
@@ -2765,8 +2805,16 @@ paint_list:
 .done:
  ret
 s_ltitle: db 'Ordner:',0
+%ifdef LANG_EN
+s_none:   db 'No folders or PDF files found.',0
+%else
 s_none:   db 'Keine Ordner und PDF-Dateien gefunden.',0
+%endif
+%ifdef LANG_EN
+s_lhint:  db 'Double click or Enter opens  -  [..] or Backspace: folder up  -  Esc: back',0
+%else
 s_lhint:  db 'Doppelklick oder Eingabe ',0x9a,'ffnet  -  [..] oder R',0x9f,'cktaste: Ordner h',0x9a,'her  -  Esc: zur',0x9f,'ck',0
+%endif
 
 ; keep the selection visible
 list_clamp:
@@ -3130,9 +3178,21 @@ menu_print:
  call repaint                     ; show the result in the status bar
  retf
 
+%ifdef LANG_EN
+s_prd0: db 'No document to print',0
+%else
 s_prd0: db 'Kein Dokument zum Drucken',0
+%endif
+%ifdef LANG_EN
+s_prd1: db 'Printed: ',0
+%else
 s_prd1: db 'Gedruckt: ',0
+%endif
+%ifdef LANG_EN
+s_prd2: db ' page(s)',0
+%else
 s_prd2: db ' Seite(n)',0
+%endif
 
 clr_prdiag:
  push es
@@ -3161,7 +3221,11 @@ print_docname:
  call pc_call
  retf
 
+%ifdef LANG_EN
+s_docname: db 'PDF document',0
+%else
 s_docname: db 'PDF-Dokument',0
+%endif
 %include "text.inc"
 
 ; tell the PrintControl (interface block, chunk PC_CHUNK) the page range
@@ -3457,7 +3521,11 @@ try_open:
  pop ds
  ret
 
+%ifdef LANG_EN
+s_lfail: db 'Start file not opened: ',0
+%else
 s_lfail: db 'Start-Datei nicht ge',0x9a,'ffnet: ',0
+%endif
 
 ; AX = open file handle: read the PDF, fit the width, render page 1
 open_doc:
@@ -3635,6 +3703,40 @@ set_error:
  mov [V_ERR],ax
  cmp word [V_LSEG],0
  je .r
+%ifdef LANG_EN
+ ; English texts here (PDFCORE.GEO, shared by both versions, has German ones)
+ push si
+ push di
+ push es
+ neg ax
+ cmp ax,10
+ jbe .k
+ xor ax,ax
+.k:
+ shl ax,1
+ mov si,ax
+ mov si,[cs:.err_en+si]
+ mov es,[V_LSEG]
+ mov di,L_MSG
+ call copy_cs
+ mov byte [es:di],0
+ pop es
+ pop di
+ pop si
+ ret
+.err_en: dw .e_en0,.e_en1,.e_en2,.e_en3,.e_en4,.e_en5,.e_en6,.e_en7,.e_en8,.e_en9,.e_en10
+.e_en0:  db 'Error',0
+.e_en1:  db 'Read error',0
+.e_en2:  db 'Not a PDF file',0
+.e_en3:  db 'PDF 1.5+ (XRef stream) not supported yet',0
+.e_en4:  db 'Cross-reference table damaged',0
+.e_en5:  db 'Encrypted PDF',0
+.e_en6:  db 'Syntax error',0
+.e_en7:  db 'Not enough memory',0
+.e_en8:  db 'Page not found',0
+.e_en9:  db 'Unknown stream filter',0
+.e_en10: db 'Compressed data damaged',0
+%endif
  mov cx,MSG_SIZE
  push cx
  push word [V_LSEG]
@@ -4046,5 +4148,9 @@ read_cb:
 
 s_empty:  db 0
 s_file:   db 'TEST.PDF',0
+%ifdef LANG_EN
+s_nofile: db 'missing:',0
+%else
 s_nofile: db 'fehlt:',0
+%endif
 G1_FINISH

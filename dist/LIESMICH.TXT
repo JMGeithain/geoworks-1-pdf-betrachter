@@ -1,4 +1,4 @@
-PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.18c
+PDF-Betrachter fuer GeoWorks Ensemble 1.2 - Testversion 0.18d
 
 Installation (GeoWorks vorher sauber beenden):
   PDFCORE.GEO  ->  GEOWORKS\SYSTEM

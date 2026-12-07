@@ -180,7 +180,8 @@ G1_METHOD 0x0259, w_print_docname
 ; The display list block is locked only while one of our methods runs
 ; (w_* below), so that GeoWorks can move it between messages: with it and
 ; the work, xref and image blocks locked all the time, GeoWrite ran out of
-; memory ("Speicher voll") when the page text was pasted.
+; memory ("Speicher voll") when the page text was pasted. Since 0.18d the
+; xref table (40 KB) is handled the same way.
 ; Entered with DS = dgroup; DL_IN/DL_OUT keep all registers and flags.
 ; ----------------------------------------------------------------------
 %macro DLWRAP 1
@@ -211,9 +212,30 @@ dl_in:
  push dx
  mov bx,[V_DHAN]
  or bx,bx
- jz .r
+ jz .x
  KCALL 5                          ; MemLock -> AX segment (may have moved)
  mov [V_DSEG],ax
+.x:
+ ; the xref table (40 KB) too; the library keeps a far pointer to it in
+ ; PdfDoc.xtab (work block offset 6/8): give it the new segment
+ push es
+ cmp word [V_LSEG],0              ; not started yet
+ je .rx
+ mov es,[V_LSEG]
+ mov bx,[es:L_XHAN]
+ or bx,bx
+ jz .rx
+ KCALL 5
+ mov [es:L_XSEG],ax
+ push ds
+ mov ds,[V_WSEG]
+ cmp word [8],0                   ; xtab set (an xref stream was read)?
+ je .nox
+ mov [8],ax
+.nox:
+ pop ds
+.rx:
+ pop es
 .r:
  pop dx
  pop cx
@@ -229,8 +251,18 @@ dl_out:
  push dx
  mov bx,[V_DHAN]
  or bx,bx
- jz .r
+ jz .x
  KCALL 6                          ; MemUnlock
+.x:
+ cmp word [V_LSEG],0
+ je .r
+ push es
+ mov es,[V_LSEG]
+ mov bx,[es:L_XHAN]
+ pop es
+ or bx,bx
+ jz .r
+ KCALL 6                          ; MemUnlock the xref table
 .r:
  pop dx
  pop cx

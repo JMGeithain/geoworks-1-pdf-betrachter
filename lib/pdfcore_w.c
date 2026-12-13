@@ -3343,9 +3343,8 @@ static void img_rows(ImgInfo PFAR *ii, Src PFAR *s, pu8 PFAR *grid, pu16 w1, pu1
     }
 }
 
-/* Downsample an 8-bit gray soft mask by area, then map its coverage to the
- * binary transparency supported by the display list. Nearest-neighbour
- * sampling loses thin strokes in small line-art images. */
+/* Downsample an 8-bit gray soft mask by area before flattening its coverage.
+ * Nearest-neighbour sampling loses thin strokes in small line-art images. */
 static pi16 img_mask_area(ImgInfo PFAR *ii, Src PFAR *s, pu16 PFAR *grid,
                           pu16 w1, pu16 h1, pu8 PFAR *cur)
 {
@@ -3377,7 +3376,7 @@ static pi16 img_mask_area(ImgInfo PFAR *ii, Src PFAR *s, pu16 PFAR *grid,
             pu32 nrow = endy - starty;
             for (j = 0; j < w1; j++) {
                 pu16 a = (pu16)((grid[kept * w1 + j] + nrow / 2) / nrow);
-                grid[kept * w1 + j] = a <= BAYER[((kept & 3) << 2) | (j & 3)] ? TRANSP : 0;
+                grid[kept * w1 + j] = a == 0 ? TRANSP : a >= 254 ? 0 : (pu16)(255 - a);
             }
             kept++;
             starty = endy;

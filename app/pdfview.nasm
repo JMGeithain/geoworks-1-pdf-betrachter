@@ -1732,6 +1732,10 @@ kbd_char:
  shr bx,1
  shr bx,1
  add ax,bx                        ; * 1.25
+ cmp ax,1024
+ jbe .zstore
+ mov ax,1024
+.zstore:
  mov [V_ZOOM],ax
  jmp .newpage
 .zout:
@@ -2225,6 +2229,10 @@ zoom_in:
  shr bx,1
  shr bx,1
  add ax,bx
+ cmp ax,1024
+ jbe .store
+ mov ax,1024
+.store:
  mov [V_ZOOM],ax
 .n:
  ret

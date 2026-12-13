@@ -93,7 +93,7 @@ typedef int            pi32;
 
 /* The application owns all memory. The work area must be at least
  * PDF_WORK_MIN bytes and stays in use while the document is open. */
-#define PDF_WORK_MIN 63200U
+#define PDF_WORK_MIN 63712U
 
 typedef struct PdfDoc PdfDoc;
 

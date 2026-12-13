@@ -23,7 +23,7 @@ typedef pi32 fx;                 /* 16.16 fixed point */
 #define MAXSUB          64       /* subpaths per path                      */
 #define MAXSEC          32       /* xref sections                          */
 #define MAXFONTS        24       /* fonts per page                         */
-#define MAXOPS          24       /* operand stack                          */
+#define MAXOPS          64       /* operand stack; Word PDF TJ arrays can exceed 24 */
 #define MAXGS           12       /* q/Q nesting                            */
 #define MAXCONT         16       /* content streams per page               */
 #define TOKMAX         260       /* token / string buffer                  */

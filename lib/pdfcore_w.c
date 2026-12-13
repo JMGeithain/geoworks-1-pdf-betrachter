@@ -3306,7 +3306,9 @@ static void img_rows(ImgInfo PFAR *ii, Src PFAR *s, pu8 PFAR *grid, pu16 w1, pu1
                     else if (kind == 2) {
                         g = to_gray(ii->cs, v);
                         if (ii->inv) g = (pu8)(255 - g);
-                        *gp = g < 128 ? TRANSP : (pu16)(g == 254 ? 0 : 255 - g);
+                        /* Keep soft-mask levels; the display list has no
+                         * alpha channel, so flatten partial coverage on white. */
+                        *gp = g == 0 ? TRANSP : (pu16)(g >= 254 ? 0 : 255 - g);
                     } else if (*gp != TRANSP) {
                         pu8 key = ii->nck >= 2 * ii->nc;
                         for (q = 0; key && q < ii->nc && q < 4; q++)
@@ -3324,7 +3326,7 @@ static void img_rows(ImgInfo PFAR *ii, Src PFAR *s, pu8 PFAR *grid, pu16 w1, pu1
                 } else if (kind == 2) {
                     g = to_gray(ii->cs, v);
                     if (ii->inv) g = (pu8)(255 - g);
-                    brow[j] = (pu8)(g < 128 ? 255 : 255 - g);
+                    brow[j] = (pu8)(g == 0 ? 255 : g >= 254 ? 0 : 255 - g);
                 } else if (brow[j] != 255) {
                     pu8 key = ii->nck >= 2 * ii->nc;
                     for (q = 0; key && q < ii->nc && q < 4; q++)
@@ -3339,6 +3341,49 @@ static void img_rows(ImgInfo PFAR *ii, Src PFAR *s, pu8 PFAR *grid, pu16 w1, pu1
         }
         { pu8 PFAR *t = prev; prev = cur; cur = t; }
     }
+}
+
+/* Downsample an 8-bit gray soft mask by area, then map its coverage to the
+ * binary transparency supported by the display list. Nearest-neighbour
+ * sampling loses thin strokes in small line-art images. */
+static pi16 img_mask_area(ImgInfo PFAR *ii, Src PFAR *s, pu16 PFAR *grid,
+                          pu16 w1, pu16 h1, pu8 PFAR *cur)
+{
+    pu16 r, j, kept = 0;
+    pu32 starty = 0, endy;
+    if (ii->nc != 1 || ii->bpc != 8 || ii->pred || w1 == 0 || h1 == 0 ||
+        (pu32)ii->w > (pu32)w1 * 255UL || (pu32)ii->h > (pu32)h1 * 255UL)
+        return 0;
+    for (r = 0; r < ii->h; r++) {
+        pu16 k;
+        pu32 oy = (pu32)r * h1 / ii->h;
+        for (k = 0; k < ii->w; k++) {
+            pi16 v = img_byte(s, ii->hex);
+            if (v < 0) return 1;
+            cur[k] = (pu8)v;
+        }
+        for (j = 0; j < w1; j++) {
+            pu32 x0 = (pu32)j * ii->w / w1;
+            pu32 x1 = (pu32)(j + 1) * ii->w / w1;
+            pu32 x, sum = 0, cnt;
+            if (x1 <= x0) x1 = x0 + 1;
+            if (x1 > ii->w) x1 = ii->w;
+            cnt = x1 - x0;
+            for (x = x0; x < x1; x++) sum += cur[x];
+            grid[oy * w1 + j] = (pu16)(grid[oy * w1 + j] + (sum + cnt / 2) / cnt);
+        }
+        endy = ((oy + 1) * ii->h + h1 - 1) / h1;
+        if (r + 1 == endy) {
+            pu32 nrow = endy - starty;
+            for (j = 0; j < w1; j++) {
+                pu16 a = (pu16)((grid[kept * w1 + j] + nrow / 2) / nrow);
+                grid[kept * w1 + j] = a <= BAYER[((kept & 3) << 2) | (j & 3)] ? TRANSP : 0;
+            }
+            kept++;
+            starty = endy;
+        }
+    }
+    return 1;
 }
 
 /* ---------------- baseline JPEG ---------------- */
@@ -3782,7 +3827,9 @@ static pi16 img_draw(PdfDoc PFAR *d, ImgInfo PFAR *ii, Src PFAR *s, fx PFAR *m, 
     p_memset(grid, 0, rb1 * h1);
     if (hasm) {
         src_stream(d, &own, d->rawbuf, d->cbuf, CBUF_SIZE, mi.soff, mi.slen, mi.sflags);
-        img_rows(&mi, &own, grid, w1, h1, (pu8)(hasm == 1 ? 2 : 3), tab, cur, cur + sc, (pu8)(d->tc && !ii->mask));
+        if (!(d->tc && hasm == 1 && mi.w == ii->w && mi.h == ii->h &&
+              img_mask_area(&mi, &own, (pu16 PFAR *)grid, w1, h1, cur)))
+            img_rows(&mi, &own, grid, w1, h1, (pu8)(hasm == 1 ? 2 : 3), tab, cur, cur + sc, (pu8)(d->tc && !ii->mask));
     }
     if (!s) {
         src_stream(d, &own, d->rawbuf, d->cbuf, CBUF_SIZE, ii->soff, ii->slen, ii->sflags);

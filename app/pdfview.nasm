@@ -88,6 +88,7 @@
 %define L_POX     (L_XSEG+78)               ; origin at the last full paint
 %define L_POY     (L_XSEG+80)
 %define L_NAMEOK  (L_XSEG+82)               ; byte: document name was asked for
+%define L_EXTSZ   (L_XSEG+84)               ; usable size of the external image block
 %define L_PK      (L_XSEG+86)               ; printing: page counter
 %define L_PN      (L_XSEG+88)               ; pages to print
 %define L_EXTP    (L_XSEG+90)               ; NEXT far pointers for pdf_set_ext
@@ -3789,8 +3790,10 @@ render_page:
  mov [V_PH],ax
  ; external image blocks: lock, pdf_set_ext(work, ptrs, n, size)
  call ext_lock
- mov ax,DL_SIZE-DL_HDR-DL_TMPSZ-DL_CTSZ
- push ax
+ push es
+ mov es,[V_LSEG]
+ push word [es:L_EXTSZ]           ; actual block size (may be smaller)
+ pop es
  push cx
  push word [V_LSEG]
  mov ax,L_EXTP
@@ -3845,23 +3848,38 @@ render_page:
 .r:
  ret
 
-; External image blocks for the next page: free the old ones, allocate up
-; to NEXT locked blocks (fewer if memory is short) -> CX = count, far
-; pointers at L_EXTP, handles/segments in the display list header.
+; External image block for the next page -> CX = count, far pointers at
+; L_EXTP, handle/segment in the display list header. The block is kept
+; for the life of the application and reused: freeing and reallocating
+; 64 KB on every zoom fragmented the heap until GeoWorks reported
+; "Speicher voll". It must stay DL_SIZE: the replay copies the header
+; and colour table into it and uses DL_ROW/DL_TMP scratch at the end.
 ext_lock:
  push es
  push si
  push di
- call ext_free
  xor si,si
  xor cx,cx
 .l:
  push cx
+ mov es,[V_DSEG]
+ mov bx,[es:H_EXTH+si]
+ or bx,bx
+ jz .new
+ KCALL 5                          ; MemLock the kept block -> AX segment
+ jc .fail
+ jmp short .got
+.new:
  mov ax,DL_SIZE
  mov cx,0xc000                    ; zero-initialised, locked
  KCALL 0                          ; MemAlloc -> BX handle, AX segment
+ jc .fail
+.got:
+ push ax                          ; segment
+ mov es,[V_LSEG]
+ mov word [es:L_EXTSZ],DL_SIZE-DL_HDR-DL_TMPSZ-DL_CTSZ
+ pop ax
  pop cx
- jc .d
  mov es,[V_DSEG]
  mov [es:H_EXTH+si],bx
  mov [es:H_EXTS+si],ax
@@ -3879,8 +3897,12 @@ ext_lock:
  pop si
  pop es
  ret
+.fail:
+ pop cx
+ jmp short .d
 
-; after rendering: free the blocks the page does not use (first record 0)
+; after rendering: unlock the kept block (movable between renders, so
+; GeoWorks can move it; freed only at shutdown)
 ext_unlock:
  push es
  push si
@@ -3890,18 +3912,8 @@ ext_unlock:
  mov bx,[es:H_EXTH+si]
  or bx,bx
  jz .n
- push es
- mov es,[es:H_EXTS+si]
- cmp byte [es:DL_HDR],0
- pop es
- jne .used
- mov word [es:H_EXTH+si],0
  mov word [es:H_EXTS+si],0
- KCALL 2                          ; MemFree
- jmp short .n
-.used:                            ; keep it, but movable: locked blocks
- mov word [es:H_EXTS+si],0        ; (64 KB each) left GeoWorks without
- KCALL 6                          ; memory for dialogs. MemUnlock
+ KCALL 6                          ; MemUnlock
 .n:
  add si,2
  cmp si,2*NEXT

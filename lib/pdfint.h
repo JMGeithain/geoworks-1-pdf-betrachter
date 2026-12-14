@@ -28,8 +28,11 @@ typedef pi32 fx;                 /* 16.16 fixed point */
 #define MAXCONT         16       /* content streams per page               */
 #define TOKMAX         260       /* token / string buffer                  */
 #define RUNMAX         120       /* characters per text run                */
-#define MAXXO           16       /* XObjects remembered per page           */
-#define MAXJOB          12       /* XObjects drawn after the content      */
+#define MAXXO           64       /* XObjects remembered per page           */
+#define MAXJOB         161       /* 160 usable; +1 marks queue in ext block */       /* XObjects drawn after the content; the  */
+                                 /* queue lives at the end of the last     */
+                                 /* external image block (see pdf_render)  */
+#define MAXJOB_SMALL    12       /* queue in the work area without one     */
 #define MAXEXT           4       /* external image blocks                 */
 
 /* ---------------- byte sources ---------------- */
@@ -146,6 +149,10 @@ typedef struct Sec { pu16 start, count; pi32 off; } Sec;
 
 typedef struct Op { pu8 type; pu8 isint; fx num; pu16 soff, slen; } Op;
 
+/* one deferred XObject: placeholder [ps, pe) in the display list, the
+ * picture or form content is spliced in there after the content stream */
+typedef struct Job { pu16 obj, ps, pe; fx ctm[6]; pu8 col, form; } Job;
+
 struct PdfDoc {
     pu16 file;
     PdfReadFn rd;
@@ -153,8 +160,11 @@ struct PdfDoc {
     pu8 incontent;               /* a content stream holds the inflater  */
     pu8 lean, ldepth;            /* skip big font arrays while parsing   */
     pu8 nxo;                     /* XObjects of the page                 */
-    pu16 xohash[MAXXO]; pu8 xoimg[MAXXO]; pu16 xoobj[MAXXO];   /* xoimg: 1 image 2 form */
-    struct { pu16 obj, ps, pe; fx ctm[6]; pu8 col, form; } job[MAXJOB]; pu8 njob;
+    pu16 xohash[MAXXO];
+    pu16 xoobj[MAXXO];           /* object, kind in top bits: 1 image, 2 form */
+    Job job[MAXJOB_SMALL];       /* fallback queue in the work area      */
+    Job PFAR *jobq;              /* queue in use (job or external block) */
+    pu8 njob, jobcap;
     pu16 entcap;
     fx lastx, lasty;
     pi32 fsize;

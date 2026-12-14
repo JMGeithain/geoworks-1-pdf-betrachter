@@ -530,7 +530,7 @@ pi16 lex(Src PFAR *s, Tok PFAR *t)
 static pu16 a_alloc(PdfDoc PFAR *d, pu16 n)
 {
     pu16 o = (d->atop + 3) & ~3U;
-    if ((pu32)o + n > ARENA_SIZE) return NIL;
+    if (n > ARENA_SIZE - o) return NIL;
     d->atop = o + n;
     return o;
 }
@@ -1104,7 +1104,10 @@ pi16 PAPI pdf_open(pu16 file, pi32 sz, PdfReadFn rd, pu8 PFAR *work, pu16 worksi
     d->file = file; d->rd = rd;
     if (xref && xrefsize >= 64) {
         pu16 i;
-        d->xtab = (pu32 PFAR *)xref; d->xcap = xrefsize / 4;
+        /* the tail of the xref block holds the deferred-XObject queue
+         * (see pdf_render), so it is not part of the object table */
+        d->xtab = (pu32 PFAR *)xref;
+        d->xcap = (pu16)(xrefsize / 4 - MAXJOB * sizeof(Job) / 4);
         for (i = 0; i < d->xcap; i++) d->xtab[i] = XT_UNSET;
     }
     tail = d->win;                     /* window is free while opening */

@@ -19,7 +19,7 @@ static const pu8 PAL[16][3] = {
 static pi16 dl_room(PdfDoc PFAR *d, pu16 n)
 {
     if (d->trunc) return 0;
-    if ((pu32)d->dlpos + n + 1 > d->dlsize) { d->trunc = 1; return 0; }
+    if (n + 1 > d->dlsize - d->dlpos) { d->trunc = 1; return 0; }
     return 1;
 }
 static void dl_b(PdfDoc PFAR *d, pu8 v) { d->dl[d->dlpos++] = v; }
@@ -47,10 +47,10 @@ static void q2px(pi16 qa, pi16 qb, pi16 PFAR *a, pi16 PFAR *b)
 
 static pu8 rgb_index(pi16 r, pi16 g, pi16 b)
 {
-    pi16 i; pu8 best = 0; pu32 bd = 0xFFFFFFFFUL;
+    pi16 i; pu8 best = 0; pu32 bd = 0xFFFFFFFFUL;   /* squares fit pu16: diffs are -255..255 */
     for (i = 0; i < 16; i++) {
-        pi32 dr = r - PAL[i][0], dg = g - PAL[i][1], db = b - PAL[i][2];
-        pu32 dd = (pu32)(dr * dr * 3 + dg * dg * 4 + db * db * 2);
+        pi16 dr = r - PAL[i][0], dg = g - PAL[i][1], db = b - PAL[i][2];
+        pu32 dd = (pu32)(pu16)(dr * dr) * 3 + (pu32)(pu16)(dg * dg) * 4 + (pu32)(pu16)(db * db) * 2;
         if (dd < bd) { bd = dd; best = (pu8)i; }
     }
     /* Light tints (table headers, highlights) must not vanish into the white
@@ -176,7 +176,7 @@ static void fill_poly(PdfDoc PFAR *d, pi16 PFAR *px, pi16 PFAR *py, pi16 PFAR *s
     rowb = (pu16)((x1 - x0 + 7) >> 3); h = (pu16)(y1 - y0);
     if ((pu32)rowb * h > 16000UL) goto rects;
     raw = rowb * h; worst = raw + raw / 64 + h + 16;
-    if ((pu32)d->dlpos + worst + raw + 16 > d->dlsize) goto rects;
+    if (worst + raw + 16 > d->dlsize - d->dlpos) goto rects;
     /* raw bits at the end of the DL buffer, packed rows after the rectangles */
     d->bm = d->dl + d->dlsize - raw; d->bmx = x0; d->bmy = y0; d->bmrow = rowb;
     p_memset(d->bm, 0, raw);
@@ -483,7 +483,7 @@ static void do_stroke(PdfDoc PFAR *d)
 static void PFAR *fp_alloc(PdfDoc PFAR *d, pu16 n)
 {
     pu16 o = (d->ftop + 3) & ~3U;
-    if ((pu32)o + n > FPOOL_SIZE) return 0;
+    if (n > FPOOL_SIZE - o) return 0;
     d->ftop = o + n;
     return d->fpool + o;
 }
@@ -998,10 +998,12 @@ done:
     d->nfonts++;
 }
 
+/* djb2 xor variant: the old shift/add hash collided easily on the
+ * sequential names Word generates (Image21, Image23, ...) */
 static pu16 name_hash(const pu8 PFAR *s, pu16 n)
 {
-    pu16 h = 0x5A17, i;
-    for (i = 0; i < n; i++) h = (pu16)((h << 5) + (h >> 11) + s[i] + n);
+    pu16 h = 5381, i;
+    for (i = 0; i < n; i++) h = (pu16)((h * 33) ^ s[i]);
     return h;
 }
 
@@ -1034,8 +1036,10 @@ static void load_res(PdfDoc PFAR *d, pu16 res)
                     pu16 st = dict_getr(d, resolve(d, v), "Subtype");
                     (void)i;
                     d->xohash[d->nxo] = name_hash(d->arena + kn->child, kn->len);
-                    d->xoimg[d->nxo] = (pu8)(node_is(d, st, N_NAME, "Image") ? 1 : node_is(d, st, N_NAME, "Form") ? 2 : 0);
-                    d->xoobj[d->nxo] = (NODE(d, v)->type == N_REF && NODE(d, v)->val < 65536L) ? (pu16)NODE(d, v)->val : 0;
+                    /* kind in the top bits (object numbers stay < 16384) */
+                    d->xoobj[d->nxo] = (NODE(d, v)->type == N_REF && NODE(d, v)->val < 16384L)
+                        ? (pu16)(NODE(d, v)->val | (node_is(d, st, N_NAME, "Image") ? 0x4000 :
+                            node_is(d, st, N_NAME, "Form") ? 0x8000 : 0)) : 0;
                     d->nxo++;
                 }
                 d->atop = m2;
@@ -1534,8 +1538,8 @@ static void img_tabs(pu8 PFAR *tab, pu8 color)
         pi16 r = (pi16)(k >> 4) * 85, g = (pi16)((k >> 2) & 3) * 85, b = (pi16)(k & 3) * 85, i;
         pu32 bd = 0xFFFFFFFFUL;
         for (i = 0; i < 16; i++) {
-            pi32 dr = r - PAL[i][0], dg = g - PAL[i][1], db = b - PAL[i][2];
-            pu32 dd = (pu32)(dr * dr * 3 + dg * dg * 4 + db * db * 2);
+            pi16 dr = r - PAL[i][0], dg = g - PAL[i][1], db = b - PAL[i][2];
+            pu32 dd = (pu32)(pu16)(dr * dr) * 3 + (pu32)(pu16)(dg * dg) * 4 + (pu32)(pu16)(db * db) * 2;
             if (dd < bd) { bd = dd; tab[1024 + k] = (pu8)i; }
         }
     }
@@ -1599,7 +1603,7 @@ static pi16 img_pass4(PdfDoc PFAR *d, pi16 bx0, pi16 by0, pi16 bx1, pi16 by1,
     pi16 y, x, off[16];
     if (sc > 1) {                                   /* every pixel sc x sc */
         w = (w + sc - 1) / sc; hh = (hh + sc - 1) / sc;
-        if ((pu32)w * sc > 1600) return -1;         /* viewer row buffer */
+        if (w * sc > 1600) return -1;         /* viewer row buffer */
         sx0 += (sxdx + sxdy) * (sc - 1) / 2; sy0 += (sydx + sydy) * (sc - 1) / 2;
         sxdx *= sc; sydx *= sc; sxdy *= sc; sydy *= sc;
     }
@@ -1648,7 +1652,7 @@ static pi16 img_pass24(PdfDoc PFAR *d, pi16 bx0, pi16 by0, pi16 bx1, pi16 by1,
     pu16 w = (pu16)((bx1 - bx0 + sc - 1) / sc), hh = (pu16)((by1 - by0 + sc - 1) / sc), o = 0, y, x;
     pu16 liy = 0xFFFFU, gro = 0;
     pu8 PFAR *hdr = d->dl + d->dlpos, PFAR *out = hdr + 10;
-    if ((pu32)w * sc > 1280) return -1;                   /* viewer row buffer */
+    if (w * sc > 1280) return -1;                   /* viewer row buffer */
     sx0 += (sxdx + sxdy) * (sc - 1) / 2; sy0 += (sydx + sydy) * (sc - 1) / 2;
     sxdx *= sc; sydx *= sc; sxdy *= sc; sydy *= sc;
     for (y = 0; y < hh; y++) {
@@ -2133,6 +2137,7 @@ static pi16 img_ext(PdfDoc PFAR *d, pu8 kind, pu8 col, pi16 bx0, pi16 by0, pi16 
     pu16 p0 = d->extpos, dl0 = d->dlpos;
     pi16 y;
     cap = (pu32)(d->next - d->extk) * (d->extsize - 16) - d->extpos;
+    /* queue in the last block (no xref block): hard limit below keeps it free */
     cap /= d->jleft ? d->jleft : 1;                         /* fair share for the images to come */
     while (sc < maxsc) {                                    /* pixel size for the room left */
         pu32 est = kind == 2 ? px * 3 : kind == 1 ? px * 5 / 8 : px / 8;
@@ -2149,7 +2154,10 @@ retry:
             pu16 spos = d->dlpos, ssz = d->dlsize, st = d->extpos, en;
             pi16 ye = y + hb > by1 ? by1 : y + hb, r;
             fx bsx = sx0 + sxdy * (y - by0), bsy = sy0 + sydy * (y - by0);
-            d->dl = d->ext[d->extk]; d->dlpos = st; d->dlsize = d->extsize - 1;
+            d->dl = d->ext[d->extk]; d->dlpos = st;
+            d->dlsize = d->extsize - 1;
+            if (d->extk + 1 == d->next && d->jobcap == MAXJOB)
+                d->dlsize -= MAXJOB * sizeof(Job);   /* keep the queue free */
             if (kind == 2)
                 r = img_pass24(d, bx0, y, bx1, ye, bsx, bsy, sxdx, sydx, sxdy, sydy,
                                (pu16 PFAR *)grid, w1, h1, d->dl + d->dlsize, msk, sc);
@@ -2227,13 +2235,15 @@ static pi16 img_draw(PdfDoc PFAR *d, ImgInfo PFAR *ii, Src PFAR *s, fx PFAR *m, 
         pu32 px = (pu32)(bx1 - bx0) * (by1 - by0), fr = (pu32)d->dlsize - d->dlpos, bud;
         pu32 e4 = px / 2 + px / 8 + (by1 - by0) * 4UL;
         pu32 e2 = px / 8 + px / 32 + (by1 - by0) * 2UL, sh, est;
-        sh = fr > 9000UL ? (fr - 9000UL) / (d->jleft ? d->jleft : 1) : 3000UL;
-        if (sh < 4000UL) sh = 4000UL;
+        sh = d->njob > 20 ? (fr > 4000UL ? (fr - 4000UL) / (d->jleft ? d->jleft : 1) : 96UL)
+             : fr > 9000UL ? (fr - 9000UL) / (d->jleft ? d->jleft : 1) : 3000UL;
+        sh = sh < 96UL ? 96UL : sh < 4000UL && d->njob < 8 ? 4000UL : sh;
         d->share = sh;
         est = e4 <= sh ? e4 : e2 <= sh ? e2 : e2 / 2;
         bud = fr > est + 9000UL ? fr - est - 5000UL : 1500UL;
         if (d->tc) bud = fr > sh + 7000UL ? fr - sh - 4000UL : 3000UL;
         if (bud > 20000UL) bud = 20000UL;
+        if (!d->next && d->njob > 20 && bud > 1500UL) bud = 1500UL;
         if (d->next) {                                     /* output goes to the external blocks */
             bud = fr > 8000UL ? fr - 6000UL : 1500UL;
             if (bud > 60000UL) bud = 60000UL;
@@ -2319,9 +2329,9 @@ static pi16 img_draw(PdfDoc PFAR *d, ImgInfo PFAR *ii, Src PFAR *s, fx PFAR *m, 
                             grid, rb1, w1, h1, rowtmp, limit, 0) > 0;
         if (d->tc) {
             pu8 sc2;
-            for (sc2 = 1; sc2 <= 8; sc2++) {
+            for (sc2 = 1; sc2 <= 16; sc2++) {
                 pu32 ww = (pu32)(bx1 - bx0 + sc2 - 1) / sc2, hh2 = (pu32)(by1 - by0 + sc2 - 1) / sc2;
-                if (hh2 * (12 + 3 * ww) > d->share && sc2 < 8) continue;
+                if (hh2 * (12 + 3 * ww) > d->share && sc2 < 16) continue;
                 if (img_pass24(d, bx0, by0, bx1, by1, sx0, sy0, sxdx, sydx, sxdy, sydy,
                                (pu16 PFAR *)grid, w1, h1, limit, (pu8)(hast || !axis), sc2) > 0) return 1;
             }
@@ -2333,7 +2343,7 @@ static pi16 img_draw(PdfDoc PFAR *d, ImgInfo PFAR *ii, Src PFAR *s, fx PFAR *m, 
             pu8 PFAR *lim4 = limit;                        /* keep room for the other images */
             pu8 sc4;
             if ((pu32)d->dlpos + d->share < (pu32)(pu16)(limit - d->dl)) lim4 = d->dl + d->dlpos + (pu16)d->share;
-            for (sc4 = 1; sc4 <= 4; sc4++)
+            for (sc4 = 1; sc4 <= 16; sc4++)
                 if (img_pass4(d, bx0, by0, bx1, by1, sx0, sy0, sxdx, sydx, sxdy, sydy,
                               grid, w1, h1, rowtmp, lim4, tab, 1, sc4) > 0) return 1;
         }
@@ -2448,13 +2458,12 @@ static void image_job(PdfDoc PFAR *d, pu16 obj, pu8 form)
     run_flush(d);
     ps = d->dlpos;
     if (!form) image_box(d);
-    else if (!obj || d->njob >= MAXJOB) return;
-    if (obj && d->njob < MAXJOB && !d->trunc) {
-        d->job[d->njob].obj = obj; d->job[d->njob].ps = ps; d->job[d->njob].pe = d->dlpos;
-        p_memcpy(d->job[d->njob].ctm, GS(d)->ctm, sizeof(GS(d)->ctm));
-        d->job[d->njob].col = GS(d)->fillc;
-        d->job[d->njob].form = form;
-        d->njob++;
+    else if (!obj || d->njob >= d->jobcap) return;
+    if (obj && d->njob < d->jobcap && !d->trunc) {
+        Job PFAR *j = d->jobq + d->njob++;
+        j->obj = obj; j->ps = ps; j->pe = d->dlpos;
+        p_memcpy(j->ctm, GS(d)->ctm, sizeof(GS(d)->ctm));
+        j->col = GS(d)->fillc; j->form = form;
     }
 }
 
@@ -2486,8 +2495,9 @@ static void run_form(PdfDoc PFAR *d, pi16 k)
     pu16 sd, mx, res;
     fx m[6];
     pi16 i;
+    Job PFAR *j = d->jobq + k;
     d->atop = 0;
-    sd = load_obj(d, d->job[k].obj);
+    sd = load_obj(d, j->obj);
     if (sd == NIL || d->streamoff < 0) return;
     for (i = 0; i < 6; i++) m[i] = (i == 0 || i == 3) ? FXONE : 0;
     mx = dict_getr(d, sd, "Matrix");
@@ -2498,12 +2508,12 @@ static void run_form(PdfDoc PFAR *d, pi16 k)
     d->atop = 0;
     d->gsp = 0;
     p_memset(&d->gs[0], 0, sizeof(GState));
-    mat_mul(d->gs[0].ctm, m, d->job[k].ctm);
-    d->gs[0].fillc = d->job[k].col; d->gs[0].lw = FXONE; d->gs[0].font = -1; d->gs[0].th = FXONE;
+    mat_mul(d->gs[0].ctm, m, j->ctm);
+    d->gs[0].fillc = j->col; d->gs[0].lw = FXONE; d->gs[0].font = -1; d->gs[0].th = FXONE;
     set_tm(d, FXONE, 0, 0, FXONE, 0, 0);
     path_reset(d);
     d->nrun = 0; d->nopen = 0;
-    d->ncont = 1; d->cont[0] = d->job[k].obj; d->curcont = 0;
+    d->ncont = 1; d->cont[0] = j->obj; d->curcont = 0;
     if (next_content(d)) run_content(d);
     d->incontent = 0;
     run_flush(d);
@@ -2514,9 +2524,10 @@ static void run_jobs(PdfDoc PFAR *d, pi16 base, pi16 depth)
 {
     pi16 k, top = d->njob;
     for (k = top - 1; k >= base; k--) {
-        pu16 end = d->dlpos, ps = d->job[k].ps, pe = d->job[k].pe;
+        Job PFAR *j = d->jobq + k;
+        pu16 end = d->dlpos, ps = j->ps, pe = j->pe;
         d->trunc = 0;
-        if (d->job[k].form) {
+        if (j->form) {
             if (depth >= 2) continue;
             d->njob = (pu8)top;
             run_form(d, k);
@@ -2530,9 +2541,9 @@ static void run_jobs(PdfDoc PFAR *d, pi16 base, pi16 depth)
             pu8 flags;
             ImgInfo ii;
             d->jleft = 0;
-            for (q2 = base; q2 <= k; q2++) if (!d->job[q2].form) d->jleft++;
+            for (q2 = base; q2 <= k; q2++) if (!d->jobq[q2].form) d->jleft++;
             d->atop = 0;
-            sd = load_obj(d, d->job[k].obj);
+            sd = load_obj(d, j->obj);
             off = d->streamoff;
             if (sd == NIL || off < 0 || !img_info(d, sd, &ii, 0)) continue;
             if (stream_info(d, sd, &len, &flags) != 0) continue;
@@ -2545,7 +2556,7 @@ static void run_jobs(PdfDoc PFAR *d, pi16 base, pi16 depth)
                 for (q = 0; q < NODE(d, mk)->len && q < 8; q++) ii.ck[q] = (pu16)node_int(d, resolve(d, arr_at(d, mk, q)), 0);
                 ii.nck = (pu8)q;
             }
-            if (!img_draw(d, &ii, 0, d->job[k].ctm, d->job[k].col)) { d->dlpos = end; continue; }
+            if (!img_draw(d, &ii, 0, j->ctm, j->col)) { d->dlpos = end; continue; }
             splice(d, ps, pe, end);
         }
     }
@@ -2559,8 +2570,8 @@ static void do_xobject(PdfDoc PFAR *d, const pu8 PFAR *name, pu16 len)
     pu16 h = name_hash(name, len);
     for (i = 0; i < d->nxo; i++) {
         if (d->xohash[i] != h) continue;
-        if (d->xoimg[i] == 1) image_job(d, d->xoobj[i], 0);
-        else if (d->xoimg[i] == 2) image_job(d, d->xoobj[i], 1);
+        h = d->xoobj[i];
+        if (h >> 14) image_job(d, h & 0x3FFF, (pu8)((h >> 14) - 1));
         return;
     }
 }
@@ -2760,6 +2771,26 @@ pi16 PAPI pdf_render(pu8 PFAR *work, pi16 page, pu16 scale256, pu8 PFAR *dl, pu1
     path_reset(d);
     d->nrun = 0; d->nopen = 0;
     d->njob = 0; d->bm = 0;
+    /* Deferred XObjects are queued while the content stream holds the
+     * inflater, so the queue cannot grow in the work area (only ~288
+     * bytes spare there). With an external image block it lives at the
+     * end of the last block, which img_ext keeps free; the pictures
+     * themselves are written from the start of the blocks. Without an
+     * external block the small queue in the work area is used, as
+     * before. A page like a Word service plan (30 image XObjects,
+     * 110 placements) needs the large queue. */
+    d->jobq = d->job; d->jobcap = MAXJOB_SMALL;
+    if (d->xtab) {
+        /* queue in the tail of the xref block (reserved in pdf_open):
+         * always there, unlike an external image block, which GeoWorks
+         * may fail to allocate when memory is tight */
+        d->jobq = (Job PFAR *)(d->xtab + d->xcap);
+        d->jobcap = MAXJOB - 1;   /* img_ext: queue is not in the ext block */
+    } else if (d->next && d->extsize > MAXJOB * sizeof(Job) + 8192U) {
+        d->jobq = (Job PFAR *)(d->ext[d->next - 1] +
+                               d->extsize - MAXJOB * sizeof(Job));
+        d->jobcap = MAXJOB;
+    }
 
     load_page_fonts(d);
 

@@ -182,6 +182,18 @@ Anzeigeliste.
      wird das ganze Bild mit gröberen Punkten neu ausgegeben.
 4. JPEG wird MCU-weise mit schnellen Huffman-Tabellen dekodiert, bei starker
    Verkleinerung nur über die DC-Werte.
+5. XObject-Bilder werden erst nach dem Inhaltsstrom gezeichnet (der hält
+   den Inflater), ihre Aufträge stehen deshalb in einer Warteschlange.
+   Die liegt im reservierten Ende des Xref-Blocks (der ist immer da,
+   anders als der externe Bildspeicher, dessen Anforderung bei knappem
+   Speicher scheitern kann) und fasst 160 Platzierungen; gemerkt werden
+   bis zu 64 XObjects je Seite. Vorher waren es 16 XObjects und 12
+   Aufträge im Arbeitsblock – eine Word-Seite mit 30 kleinen Bildern in
+   110 Platzierungen (Gottesdienstplan) zeigte damit nur die ersten
+   zwölf. Ganz ohne Bildspeicher teilen sich viele Bilder die
+   Anzeigeliste und werden entsprechend gröber, aber alle gezeichnet.
+   Der Bildspeicher wird einmal angelegt und wiederverwendet, nicht bei
+   jedem Zoom freigegeben und neu angefordert (Heap-Fragmentierung).
 
 ### 4.4 Programm `PDFVIEW.GEO` (app/, icon/)
 

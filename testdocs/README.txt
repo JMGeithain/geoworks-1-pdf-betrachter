@@ -84,3 +84,10 @@ um volle Kontrolle über Struktur/Colorspace/xref zu haben.
 Alle Dateien außer 09 (verschlüsselt, by design) und 10 (kaputte xref,
 by design) öffnen mit pypdf ohne Fehler. Rendering-Stichproben (05, 08,
 11) wurden zusätzlich mit pdftoppm gegengeprüft.
+
+17_many_images.pdf
+    40 Bild-XObjects (8x8 RGB mit SMask, wie Word sie schreibt), jedes
+    viermal platziert = 160 Platzierungen auf einer Seite. Erzeugt mit
+    tools/make_many_images.py. Regressionstest für die alten Grenzen
+    MAXXO 16 / MAXJOB 12: Bis Dezember 2026 erschienen davon nur die
+    ersten zwölf Bilder, der Rest als graue Platzhalter oder gar nicht.
